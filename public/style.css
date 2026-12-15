@@ -1,0 +1,175 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background-color: #f4f4f4;
+    padding: 40px;
+}
+
+.container {
+    max-width: 700px;
+    margin: auto;
+}
+
+h1 {
+    text-align: center;
+    margin-bottom: 30px;
+}
+
+nav {
+    margin-bottom: 25px;
+}
+
+nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+    list-style: none;
+}
+
+nav a {
+    color: #333;
+}
+
+nav a:hover {
+    color: #000;
+}
+
+.form-box,
+.students-box,
+.auth-box {
+    background-color: white;
+    padding: 25px;
+    margin-bottom: 25px;
+    border-radius: 10px;
+}
+
+h2 {
+    margin-bottom: 20px;
+}
+
+form {
+    display: flex;
+    flex-direction: column;
+}
+
+label {
+    margin-bottom: 5px;
+    font-weight: bold;
+}
+
+input {
+    padding: 10px;
+    margin-bottom: 15px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    font-size: 16px;
+}
+
+button {
+    padding: 12px;
+    border: none;
+    border-radius: 5px;
+    background-color: #333;
+    color: white;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+button:hover {
+    background-color: #555;
+}
+
+button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+#studentList {
+    margin-top: 10px;
+}
+
+.student-card,
+#studentList > div {
+    padding: 16px 0;
+    border-bottom: 1px solid #e2e2e2;
+}
+
+.student-card h3,
+#studentList h3 {
+    margin-bottom: 8px;
+}
+
+.student-card button,
+#studentList button {
+    margin-top: 10px;
+}
+
+#message {
+    margin-top: 15px;
+    min-height: 1.2em;
+}
+
+.message.error {
+    color: #b00020;
+}
+
+.message.success {
+    color: #1b5e20;
+}
+
+.message.info {
+    color: #0b5394;
+}
+
+.hint {
+    font-size: 13px;
+    color: #666;
+    margin: -10px 0 15px;
+}
+
+/* Login / register */
+.tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid #e2e2e2;
+}
+
+.tab {
+    flex: 1;
+    background-color: transparent;
+    color: #555;
+    font-weight: bold;
+    border-radius: 6px 6px 0 0;
+}
+
+.tab:hover {
+    background-color: #eee;
+    color: #333;
+}
+
+.tab[aria-selected="true"],
+.tab[aria-selected="true"]:hover {
+    background-color: #333;
+    color: #fff;
+}
+
+#cancelButton {
+    margin-top: 10px;
+    background-color: #e2e2e2;
+    color: #333;
+}
+
+#cancelButton:hover {
+    background-color: #d0d0d0;
+}

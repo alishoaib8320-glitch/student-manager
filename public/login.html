@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - Student Manager</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>Student Manager</h1>
+
+        <div class="auth-box">
+            <div class="tabs" role="tablist" aria-label="Account access">
+                <button type="button" class="tab" id="loginTab" role="tab"
+                        aria-selected="true" aria-controls="loginPanel">Login</button>
+                <button type="button" class="tab" id="registerTab" role="tab"
+                        aria-selected="false" aria-controls="registerPanel">Register</button>
+            </div>
+
+            <section id="loginPanel" role="tabpanel" aria-labelledby="loginTab">
+                <form id="loginForm" novalidate>
+                    <label for="loginEmail">Email</label>
+                    <input type="email" id="loginEmail" autocomplete="email" required>
+
+                    <label for="loginPassword">Password</label>
+                    <input type="password" id="loginPassword" autocomplete="current-password" required>
+
+                    <button type="submit">Log in</button>
+                </form>
+            </section>
+
+            <section id="registerPanel" role="tabpanel" aria-labelledby="registerTab" hidden>
+                <form id="registerForm" novalidate>
+                    <label for="registerName">Name</label>
+                    <input type="text" id="registerName" autocomplete="name" required>
+
+                    <label for="registerEmail">Email</label>
+                    <input type="email" id="registerEmail" autocomplete="email" required>
+
+                    <label for="registerPassword">Password</label>
+                    <input type="password" id="registerPassword" autocomplete="new-password"
+                           minlength="8" required>
+                    <p class="hint">At least 8 characters.</p>
+
+                    <label for="registerConfirm">Confirm password</label>
+                    <input type="password" id="registerConfirm" autocomplete="new-password"
+                           minlength="8" required>
+
+                    <button type="submit">Create account</button>
+                </form>
+            </section>
+
+            <p id="message" role="status" aria-live="polite"></p>
+        </div>
+    </div>
+
+    <script src="api.js"></script>
+    <script src="login.js"></script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Delete Students - Student Manager</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div class="container">
+        <h1>Delete Students</h1>
+
+        <nav>
+            <ul>
+                <li><a href="/">Home</a></li>
+                <li><a href="/students.html">View Students</a></li>
+                <li><a href="/edit.html">Edit Student</a></li>
+            </ul>
+        </nav>
+
+        <div class="students-box">
+            <h2>Student Records</h2>
+
+            <p>Select a student record to delete it.</p>
+
+            <div id="studentList">
+                Loading students...
+            </div>
+
+            <p id="message"></p>
+        </div>
+    </div>
+
+    <script src="api.js"></script>
+    <script src="delete.js"></script>
+</body>
+</html>

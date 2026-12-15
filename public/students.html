@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Students - Student Manager</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>Student Manager</h1>
+        <nav>
+            <ul>
+                <li><a href="/">Home</a></li>
+                <li><a href="/edit.html">Edit Students</a></li>
+                <li><a href="/delete.html">Delete Students</a></li>
+            </ul>
+        </nav>
+        <section class="students-box">
+            <h2>All Students</h2>
+            <div id="studentList" aria-live="polite">Loading students...</div>
+        </section>
+    </div>
+    <script src="api.js"></script>
+    <script src="students.js"></script>
+</body>
+</html>
