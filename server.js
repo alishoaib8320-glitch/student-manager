@@ -19,58 +19,34 @@ app.use(cors(config.clientOrigins));
 
 app.use(express.json({ limit: "10kb" }));
 
-// API routes -------------------------------------------------------------
-const studentRoutes = require("./routes/studentRoutes");
-const authRoutes = require("./routes/authRoutes");
-const statsRoutes = require("./routes/statsRoutes");
-const activityRoutes = require("./routes/activityRoutes");
-
-app.use("/auth", authRoutes);
-app.use("/students", studentRoutes);
-app.use("/stats", statsRoutes);
-app.use("/activity", activityRoutes);
-
-// Health check
-app.get("/test", (req, res) => {
-    res.send("Express is working!");
-});
-
 // Frontend (built React app in client/dist) ------------------------------
+// Registered BEFORE the API routes on purpose: browser navigations
+// (Accept: text/html) must receive the SPA shell even for paths that are
+// also API routes (React uses /students, the API uses /students). API
+// clients send Accept: */* (fetch default), fall straight through the
+// fallback below and reach the routes.
 const clientDist = path.join(__dirname, "client", "dist");
 const clientIndex = path.join(clientDist, "index.html");
 
-const API_PREFIXES = ["/auth", "/students", "/stats", "/activity", "/test"];
+// Always registered: express.static simply passes through when the folder
+// does not exist yet (e.g. before the first `npm run build`).
+app.use(
+    express.static(clientDist, {
+        index: false,
+        setHeaders: (res, filePath) => {
+            // Vite emits content-hashed assets that can be cached hard;
+            // the HTML shell must always be revalidated.
+            if (filePath.endsWith(".html")) {
+                res.setHeader("Cache-Control", "no-cache");
+            }
+        },
+    })
+);
 
-function isApiPath(pathname) {
-    return API_PREFIXES.some(
-        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-    );
-}
-
-if (fs.existsSync(clientDist)) {
-    app.use(
-        express.static(clientDist, {
-            index: false,
-            setHeaders: (res, filePath) => {
-                // Vite emits content-hashed assets that can be cached hard;
-                // the HTML shell must always be revalidated.
-                if (filePath.endsWith(".html")) {
-                    res.setHeader("Cache-Control", "no-cache");
-                }
-            },
-        })
-    );
-}
-
-// HTML5-history-mode SPA fallback: browser navigations (Accept: text/html)
-// get index.html so client-side routes like /students/:id work on refresh.
-// API-style requests (Accept: */*) still fall through to the JSON 404.
+// HTML5-history-mode SPA fallback: browser navigations get index.html so
+// client-side routes like /students/:id work on refresh and deep links.
 app.use((req, res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") {
-        return next();
-    }
-
-    if (isApiPath(req.path)) {
         return next();
     }
 
@@ -86,6 +62,22 @@ app.use((req, res, next) => {
 
     res.setHeader("Cache-Control", "no-cache");
     return res.sendFile(clientIndex);
+});
+
+// API routes -------------------------------------------------------------
+const studentRoutes = require("./routes/studentRoutes");
+const authRoutes = require("./routes/authRoutes");
+const statsRoutes = require("./routes/statsRoutes");
+const activityRoutes = require("./routes/activityRoutes");
+
+app.use("/auth", authRoutes);
+app.use("/students", studentRoutes);
+app.use("/stats", statsRoutes);
+app.use("/activity", activityRoutes);
+
+// Health check
+app.get("/test", (req, res) => {
+    res.send("Express is working!");
 });
 
 // Unknown routes

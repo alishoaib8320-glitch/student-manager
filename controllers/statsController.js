@@ -1,12 +1,9 @@
 const Student = require("../models/Student");
 const Activity = require("../models/Activity");
 
-const AGE_BUCKETS = [
-    { label: "14 & under", max: 14 },
-    { label: "15\u201317", max: 17 },
-    { label: "18\u201320", max: 20 },
-    { label: "21+", max: Infinity },
-];
+// Bucket labels in display order; the $switch in the aggregation below must
+// use the same labels.
+const AGE_BUCKETS = ["14 & under", "15\u201317", "18\u201320", "21+"];
 
 function startOfWindow() {
     const start = new Date();
@@ -89,9 +86,9 @@ async function dashboard(req, res, next) {
 
         const countsByAgeLabel = new Map(ageGroups.map((row) => [row._id, row.count]));
 
-        const ageDistribution = AGE_BUCKETS.map((bucket) => ({
-            label: bucket.label,
-            count: countsByAgeLabel.get(bucket.label) || 0,
+        const ageDistribution = AGE_BUCKETS.map((label) => ({
+            label,
+            count: countsByAgeLabel.get(label) || 0,
         }));
 
         const countsByMonth = new Map(monthlyGroups.map((row) => [row._id, row.count]));

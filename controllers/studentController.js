@@ -187,7 +187,7 @@ async function updateStudent(req, res, next) {
         }
 
         const student = await Student.findByIdAndUpdate(req.params.id, data, {
-            new: true,
+            returnDocument: "after",
             runValidators: true,
         });
 

@@ -20,9 +20,10 @@ import Pagination from '../components/Pagination';
 import Badge from '../components/Badge';
 
 const COLUMNS = [
-  { key: 'name', label: 'Name' },
-  { key: 'age', label: 'Age' },
-  { key: 'createdAt', label: 'Added' },
+  { key: 'name', label: 'Name', sortable: true },
+  { key: 'age', label: 'Age', sortable: true },
+  { key: 'grade', label: 'Grade', sortable: false },
+  { key: 'createdAt', label: 'Added', sortable: true },
 ];
 
 function formatDate(iso) {
@@ -283,11 +284,27 @@ export default function StudentsPage() {
                 <thead>
                   <tr>
                     {COLUMNS.map((col) => (
-                      <th key={col.key} scope="col" aria-sort={sortBy === col.key ? (order === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                        <button type="button" className="table__sort" onClick={() => toggleSort(col.key)}>
-                          {col.label}
-                          {sortIcon(col.key)}
-                        </button>
+                      <th
+                        key={col.key}
+                        scope="col"
+                        aria-sort={
+                          col.sortable && sortBy === col.key
+                            ? order === 'asc'
+                              ? 'ascending'
+                              : 'descending'
+                            : col.sortable
+                              ? 'none'
+                              : undefined
+                        }
+                      >
+                        {col.sortable ? (
+                          <button type="button" className="table__sort" onClick={() => toggleSort(col.key)}>
+                            {col.label}
+                            {sortIcon(col.key)}
+                          </button>
+                        ) : (
+                          col.label
+                        )}
                       </th>
                     ))}
                     <th scope="col">Actions</th>

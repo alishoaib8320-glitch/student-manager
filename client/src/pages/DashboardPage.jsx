@@ -93,8 +93,14 @@ export default function DashboardPage() {
 
   const { totals = {}, gradeDistribution = [], ageDistribution = [], monthlyAdds = [], recentStudents = [], recentActivity = [] } = data;
 
+  // Prefer the server-computed value (UTC); fall back to the monthly series.
   const thisMonth = monthlyAdds.find((m) => m.month === currentMonthKey());
-  const addedThisMonth = thisMonth ? thisMonth.count : 0;
+  const addedThisMonth =
+    typeof totals.addedThisMonth === 'number'
+      ? totals.addedThisMonth
+      : thisMonth
+        ? thisMonth.count
+        : 0;
   const avgAge =
     typeof totals.avgAge === 'number'
       ? Number.isInteger(totals.avgAge)

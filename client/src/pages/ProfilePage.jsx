@@ -68,7 +68,7 @@ export default function ProfilePage() {
     const errors = {};
     if (!pw.currentPassword) errors.currentPassword = 'Current password is required.';
     if (!pw.newPassword) errors.newPassword = 'New password is required.';
-    else if (pw.newPassword.length < 6) errors.newPassword = 'New password must be at least 6 characters.';
+    else if (pw.newPassword.length < 8) errors.newPassword = 'New password must be at least 8 characters.';
     if (pw.confirmPassword !== pw.newPassword) errors.confirmPassword = 'Passwords do not match.';
     return errors;
   };
@@ -225,7 +225,7 @@ export default function ProfilePage() {
               )}
             </FormField>
 
-            <FormField label="New password" id="pw-new" required error={pwErrors.newPassword} hint="At least 6 characters">
+            <FormField label="New password" id="pw-new" required error={pwErrors.newPassword} hint="At least 8 characters">
               {({ id, describedBy, invalid }) => (
                 <PasswordInput
                   id={id}

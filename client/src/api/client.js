@@ -79,30 +79,30 @@ export async function request(path, options = {}) {
     throw toError(0, {}, 'Network error. Check your connection and try again.');
   }
 
-  // Blob response (CSV export)
-  if (raw) {
-    if (!res.ok) {
-      let payload = null;
+  // Parse the body once so both JSON and blob paths can inspect it.
+  const isBlob = res.status !== 204 && (raw || (res.headers.get('content-type') || '').includes('text/csv'));
+
+  let payload = null;
+  let blob = null;
+
+  if (isBlob) {
+    if (res.ok) {
+      blob = await res.blob();
+    } else {
       try {
         payload = await res.json();
       } catch {
         /* ignore */
       }
-      throw toError(res.status, payload, `Request failed (${res.status}).`);
     }
-    return res.blob();
-  }
-
-  // No content
-  if (res.status === 204) return null;
-
-  let payload = null;
-  const text = await res.text();
-  if (text) {
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = null;
+  } else if (res.status !== 204) {
+    const text = await res.text();
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = null;
+      }
     }
   }
 
@@ -111,13 +111,8 @@ export async function request(path, options = {}) {
     const currentPath = window.location.pathname + window.location.search;
     const onAuthPage = currentPath.startsWith('/login');
     if (!onAuthPage) {
-      const code = payload && typeof payload.code === 'string' ? payload.code : undefined;
-      const reason =
-        code === 'TOKEN_EXPIRED' || code === 'TOKEN_INVALID' || code === 'AUTH_REQUIRED'
-          ? 'expired'
-          : 'expired';
       clearSession();
-      window.location.assign(`/login?reason=${reason}`);
+      window.location.assign('/login?reason=expired');
     }
     throw toError(401, payload, 'Your session has expired. Please sign in again.');
   }
@@ -125,6 +120,9 @@ export async function request(path, options = {}) {
   if (!res.ok) {
     throw toError(res.status, payload, `Request failed (${res.status}).`);
   }
+
+  if (res.status === 204) return null;
+  if (raw) return blob;
 
   return payload;
 }
@@ -173,7 +171,7 @@ export async function changePassword(currentPassword, newPassword) {
 }
 
 export async function listUsers() {
-  return withMessage(request('/users'), 'Could not load users.');
+  return withMessage(request('/auth/users'), 'Could not load users.');
 }
 
 // ---------- Students ----------

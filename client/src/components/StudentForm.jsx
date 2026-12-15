@@ -3,7 +3,7 @@ import FormField from './FormField';
 
 /**
  * Client-side validation matching the backend:
- * name 2–80 chars, age integer 1–120, grade integer 1–30.
+ * name 2–80 chars, age integer 1–120, grade 1–30 characters (free text).
  */
 export function validateStudent(values) {
   const errors = {};
@@ -19,13 +19,9 @@ export function validateStudent(values) {
     if (age < 1 || age > 120) errors.age = 'Age must be between 1 and 120.';
   }
 
-  const gradeRaw = String(values.grade ?? '').trim();
-  if (!gradeRaw) errors.grade = 'Grade is required.';
-  else if (!/^-?\d+$/.test(gradeRaw)) errors.grade = 'Grade must be a whole number.';
-  else {
-    const grade = Number(gradeRaw);
-    if (grade < 1 || grade > 30) errors.grade = 'Grade must be between 1 and 30.';
-  }
+  const grade = (values.grade || '').trim();
+  if (!grade) errors.grade = 'Grade is required.';
+  else if (grade.length > 30) errors.grade = 'Grade must be 30 characters or fewer.';
 
   return errors;
 }
@@ -86,7 +82,7 @@ export default function StudentForm({
     onSubmit({
       name: values.name.trim(),
       age: Number(values.age),
-      grade: Number(values.grade),
+      grade: values.grade.trim(),
     });
   };
 
@@ -136,21 +132,19 @@ export default function StudentForm({
           )}
         </FormField>
 
-        <FormField label="Grade" id="student-grade" required error={visibleError('grade')} hint="1–30">
+        <FormField label="Grade" id="student-grade" required error={visibleError('grade')} hint="1–30 characters">
           {({ id, describedBy, invalid }) => (
             <input
               className={`input${invalid ? ' input--invalid' : ''}`}
               id={id}
               name="grade"
-              type="number"
-              min={1}
-              max={30}
-              step={1}
-              inputMode="numeric"
+              type="text"
+              maxLength={30}
               value={values.grade}
               onChange={setField('grade')}
               onBlur={handleBlur('grade')}
-              placeholder="e.g. 10"
+              placeholder="e.g. 10 or A+"
+              autoComplete="off"
               aria-describedby={describedBy}
               aria-invalid={invalid || undefined}
               disabled={submitting}

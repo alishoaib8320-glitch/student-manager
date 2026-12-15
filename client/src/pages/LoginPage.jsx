@@ -18,7 +18,9 @@ function validate(fields) {
   if (!fields.email.trim()) errors.email = 'Email is required.';
   else if (!EMAIL_RE.test(fields.email.trim())) errors.email = 'Enter a valid email address.';
   if (!fields.password) errors.password = 'Password is required.';
-  else if (fields.password.length < 6) errors.password = 'Password must be at least 6 characters.';
+  else if (fields.mode === 'register' && fields.password.length < 8) {
+    errors.password = 'Password must be at least 8 characters.';
+  }
   return errors;
 }
 
@@ -192,10 +194,11 @@ export default function LoginPage() {
                   value={values.password}
                   onChange={setField('password')}
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  placeholder="At least 6 characters"
+                  placeholder={mode === 'register' ? 'At least 8 characters' : 'Your password'}
                   describedBy={describedBy}
                   invalid={invalid}
                   required
+                  disabled={busy}
                 />
               </div>
             )}
