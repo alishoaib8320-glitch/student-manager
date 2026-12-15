@@ -36,6 +36,16 @@ if (!jwtSecret) {
 
 const rounds = Number(process.env.BCRYPT_ROUNDS) || 10;
 
+// Rate limiting for the authentication endpoints (0 disables a limiter).
+const rateLimitWindowMs = Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000;
+
+// Allowed CORS origins. Empty means same-origin only (the default, and the
+// correct setup when Express also serves the built SPA).
+const clientOrigins = (process.env.CLIENT_ORIGIN || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
 module.exports = {
     isProduction,
     port: Number(process.env.PORT) || 8000,
@@ -46,4 +56,11 @@ module.exports = {
         algorithm: "HS256",
     },
     bcryptRounds: Math.min(15, Math.max(4, rounds)),
+    rateLimit: {
+        windowMs: rateLimitWindowMs > 0 ? rateLimitWindowMs : 15 * 60 * 1000,
+        loginMax: Number(process.env.AUTH_RATE_LIMIT_LOGIN_MAX ?? 10),
+        registerMax: Number(process.env.AUTH_RATE_LIMIT_REGISTER_MAX ?? 15),
+        passwordMax: Number(process.env.AUTH_RATE_LIMIT_PASSWORD_MAX ?? 5),
+    },
+    clientOrigins,
 };

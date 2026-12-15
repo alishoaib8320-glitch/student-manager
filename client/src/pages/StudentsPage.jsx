@@ -1,0 +1,376 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ArrowDown,
+  ArrowUp,
+  Download,
+  Eye,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { deleteStudent, exportStudentsCsv, listGrades, listStudents } from '../api/client';
+import { useToast } from '../context/ToastContext';
+import ConfirmDialog from '../components/ConfirmDialog';
+import EmptyState from '../components/EmptyState';
+import ErrorState from '../components/ErrorState';
+import Pagination from '../components/Pagination';
+import Badge from '../components/Badge';
+
+const COLUMNS = [
+  { key: 'name', label: 'Name' },
+  { key: 'age', label: 'Age' },
+  { key: 'createdAt', label: 'Added' },
+];
+
+function formatDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+function TableSkeleton({ rows = 6 }) {
+  return (
+    <div className="table-wrap" aria-hidden="true">
+      <table className="table table--skeleton">
+        <tbody>
+          {Array.from({ length: rows }).map((_, i) => (
+            <tr key={i}>
+              <td>
+                <span className="skeleton skeleton--line" style={{ width: '70%' }} />
+              </td>
+              <td>
+                <span className="skeleton skeleton--line" style={{ width: '40%' }} />
+              </td>
+              <td>
+                <span className="skeleton skeleton--line" style={{ width: '50%' }} />
+              </td>
+              <td>
+                <span className="skeleton skeleton--line" style={{ width: '60%' }} />
+              </td>
+              <td>
+                <span className="skeleton skeleton--line" style={{ width: '80%' }} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function StudentsPage() {
+  const navigate = useNavigate();
+  const { pushToast } = useToast();
+
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [grade, setGrade] = useState('');
+  const [sortBy, setSortBy] = useState('createdAt');
+  const [order, setOrder] = useState('desc');
+  const [page, setPage] = useState(1);
+  const [limit] = useState(10);
+
+  const [grades, setGrades] = useState([]);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const [deleting, setDeleting] = useState(null); // student being deleted
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const firstRender = useRef(true);
+
+  // Debounce search (300ms)
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  // Reset page when filters change
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    setPage(1);
+  }, [debouncedSearch, grade, sortBy, order]);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    listStudents({
+      search: debouncedSearch,
+      grade,
+      sortBy,
+      order,
+      page,
+      limit,
+    })
+      .then((res) => setData(res))
+      .catch((err) => setError(err?.message || 'Could not load students.'))
+      .finally(() => setLoading(false));
+  }, [debouncedSearch, grade, sortBy, order, page, limit]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    listGrades()
+      .then((res) => setGrades(res?.grades || []))
+      .catch(() => setGrades([]));
+  }, []);
+
+  const toggleSort = (key) => {
+    if (sortBy === key) {
+      setOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(key);
+      setOrder(key === 'name' ? 'asc' : 'desc');
+    }
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const blob = await exportStudentsCsv({
+        search: debouncedSearch || undefined,
+        grade: grade || undefined,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'students.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      pushToast('Students exported as CSV.', 'success');
+    } catch (err) {
+      pushToast(err?.message || 'Export failed.', 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await deleteStudent(deleting._id);
+      pushToast(`“${deleting.name}” deleted.`, 'success');
+      setDeleting(null);
+      load();
+    } catch (err) {
+      pushToast(err?.message || 'Could not delete student.', 'error');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const students = data?.students || [];
+  const pagination = data?.pagination || { page: 1, limit: 10, total: 0, totalPages: 0 };
+  const hasFilters = Boolean(debouncedSearch || grade);
+
+  const sortIcon = useMemo(() => {
+    return (key) => {
+      if (sortBy !== key) return <ArrowDown size={13} className="table__sort-idle" aria-hidden="true" />;
+      return order === 'asc' ? (
+        <ArrowUp size={13} aria-hidden="true" />
+      ) : (
+        <ArrowDown size={13} aria-hidden="true" />
+      );
+    };
+  }, [sortBy, order]);
+
+  return (
+    <div className="page">
+      <div className="page__actions">
+        <button
+          type="button"
+          className="btn btn--secondary"
+          onClick={handleExport}
+          disabled={exporting || loading}
+          aria-busy={exporting || undefined}
+        >
+          <Download size={15} aria-hidden="true" />
+          {exporting ? 'Exporting…' : 'Export CSV'}
+        </button>
+        <Link to="/students/new" className="btn btn--primary">
+          <Plus size={15} aria-hidden="true" />
+          Add Student
+        </Link>
+      </div>
+
+      <div className="card card--flush">
+        <div className="toolbar">
+          <div className="toolbar__search">
+            <Search size={15} aria-hidden="true" />
+            <input
+              className="input toolbar__input"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name…"
+              aria-label="Search students by name"
+            />
+          </div>
+          <div className="toolbar__filter">
+            <label className="sr-only" htmlFor="grade-filter">
+              Filter by grade
+            </label>
+            <select
+              id="grade-filter"
+              className="input select"
+              value={grade}
+              onChange={(e) => setGrade(e.target.value)}
+            >
+              <option value="">All grades</option>
+              {grades.map((g) => (
+                <option key={g} value={g}>
+                  Grade {g}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {error ? (
+          <div className="card__body">
+            <ErrorState message={error} onRetry={load} />
+          </div>
+        ) : loading && !data ? (
+          <TableSkeleton />
+        ) : students.length === 0 ? (
+          <div className="card__body">
+            <EmptyState
+              icon={Users}
+              title={hasFilters ? 'No students match your filters' : 'No students yet'}
+              hint={
+                hasFilters
+                  ? 'Try a different search term or clear the grade filter.'
+                  : 'Add your first student to get started.'
+              }
+              action={
+                hasFilters ? (
+                  <button
+                    type="button"
+                    className="btn btn--secondary"
+                    onClick={() => {
+                      setSearch('');
+                      setGrade('');
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                ) : (
+                  <Link to="/students/new" className="btn btn--primary">
+                    <Plus size={15} aria-hidden="true" />
+                    Add student
+                  </Link>
+                )
+              }
+            />
+          </div>
+        ) : (
+          <>
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    {COLUMNS.map((col) => (
+                      <th key={col.key} scope="col" aria-sort={sortBy === col.key ? (order === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                        <button type="button" className="table__sort" onClick={() => toggleSort(col.key)}>
+                          {col.label}
+                          {sortIcon(col.key)}
+                        </button>
+                      </th>
+                    ))}
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className={loading ? 'table__body--loading' : ''}>
+                  {students.map((student) => (
+                    <tr
+                      key={student._id}
+                      className="table__row"
+                      onClick={() => navigate(`/students/${student._id}`)}
+                    >
+                      <td>
+                        <span className="table__name">{student.name}</span>
+                      </td>
+                      <td>{student.age}</td>
+                      <td>
+                        <Badge tone="accent">Grade {student.grade}</Badge>
+                      </td>
+                      <td className="table__muted">{formatDate(student.createdAt)}</td>
+                      <td>
+                        <div className="table__actions" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn--sm"
+                            aria-label={`View ${student.name}`}
+                            title="View"
+                            onClick={() => navigate(`/students/${student._id}`)}
+                          >
+                            <Eye size={15} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn--sm"
+                            aria-label={`Edit ${student.name}`}
+                            title="Edit"
+                            onClick={() => navigate(`/students/${student._id}/edit`)}
+                          >
+                            <Pencil size={15} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn--sm icon-btn--danger"
+                            aria-label={`Delete ${student.name}`}
+                            title="Delete"
+                            onClick={() => setDeleting(student)}
+                          >
+                            <Trash2 size={15} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="card__footer">
+              <Pagination
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                total={pagination.total}
+                limit={pagination.limit}
+                onPageChange={setPage}
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title="Delete student"
+        message={
+          deleting
+            ? `Are you sure you want to delete “${deleting.name}”? This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete"
+        loading={deleteBusy}
+        onConfirm={confirmDelete}
+        onCancel={() => !deleteBusy && setDeleting(null)}
+      />
+    </div>
+  );
+}

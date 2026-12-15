@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 const express = require("express");
 const mongoose = require("mongoose");
@@ -12,22 +13,79 @@ app.use((req, res, next) => {
     next();
 });
 
-app.use(express.json({ limit: "10kb" }));
-app.use(express.static(path.join(__dirname, "public")));
+// CORS (same-origin by default; see CLIENT_ORIGIN in .env.example).
+const cors = require("./middlewares/cors");
+app.use(cors(config.clientOrigins));
 
-// Routes
+app.use(express.json({ limit: "10kb" }));
+
+// API routes -------------------------------------------------------------
 const studentRoutes = require("./routes/studentRoutes");
 const authRoutes = require("./routes/authRoutes");
+const statsRoutes = require("./routes/statsRoutes");
+const activityRoutes = require("./routes/activityRoutes");
 
-app.use("/students", studentRoutes);
 app.use("/auth", authRoutes);
-
-// Convenience alias so /login works as well as /login.html
-app.get("/login", (req, res) => res.redirect("/login.html"));
+app.use("/students", studentRoutes);
+app.use("/stats", statsRoutes);
+app.use("/activity", activityRoutes);
 
 // Health check
 app.get("/test", (req, res) => {
     res.send("Express is working!");
+});
+
+// Frontend (built React app in client/dist) ------------------------------
+const clientDist = path.join(__dirname, "client", "dist");
+const clientIndex = path.join(clientDist, "index.html");
+
+const API_PREFIXES = ["/auth", "/students", "/stats", "/activity", "/test"];
+
+function isApiPath(pathname) {
+    return API_PREFIXES.some(
+        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    );
+}
+
+if (fs.existsSync(clientDist)) {
+    app.use(
+        express.static(clientDist, {
+            index: false,
+            setHeaders: (res, filePath) => {
+                // Vite emits content-hashed assets that can be cached hard;
+                // the HTML shell must always be revalidated.
+                if (filePath.endsWith(".html")) {
+                    res.setHeader("Cache-Control", "no-cache");
+                }
+            },
+        })
+    );
+}
+
+// HTML5-history-mode SPA fallback: browser navigations (Accept: text/html)
+// get index.html so client-side routes like /students/:id work on refresh.
+// API-style requests (Accept: */*) still fall through to the JSON 404.
+app.use((req, res, next) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+        return next();
+    }
+
+    if (isApiPath(req.path)) {
+        return next();
+    }
+
+    const accept = req.headers.accept || "";
+
+    if (!accept.includes("text/html")) {
+        return next();
+    }
+
+    if (!fs.existsSync(clientIndex)) {
+        return next();
+    }
+
+    res.setHeader("Cache-Control", "no-cache");
+    return res.sendFile(clientIndex);
 });
 
 // Unknown routes
@@ -79,6 +137,14 @@ async function start() {
 
     const server = app.listen(config.port, () => {
         console.log(`Server is running on http://localhost:${config.port}`);
+
+        if (fs.existsSync(clientIndex)) {
+            console.log("Serving the React app from client/dist");
+        } else {
+            console.log(
+                "No client build found - run `npm run build` (or `npm run dev:client`) for the UI."
+            );
+        }
     });
 
     const shutdown = (signal) => {

@@ -24,6 +24,9 @@ const MONGO_URI =
 const JWT_SECRET = "smoke-test-jwt-secret";
 
 const PASSWORD = "correct-horse-battery";
+const NEW_PASSWORD = "another-secure-passphrase";
+// Keeps the login rate-limit test short (see AUTH_RATE_LIMIT_LOGIN_MAX below).
+const LOGIN_RATE_MAX = 8;
 const email = `smoke-${Date.now()}@example.com`;
 
 let passed = 0;
@@ -72,7 +75,7 @@ async function request(method, route, options = {}) {
         json = null;
     }
 
-    return { status: response.status, body: json, text };
+    return { status: response.status, body: json, text, headers: response.headers };
 }
 
 async function waitForServer(timeoutMs = 20000) {
@@ -104,6 +107,7 @@ function startServer() {
             JWT_SECRET,
             NODE_ENV: "test",
             BCRYPT_ROUNDS: "4",
+            AUTH_RATE_LIMIT_LOGIN_MAX: String(LOGIN_RATE_MAX),
         },
         stdio: "ignore",
         windowsHide: true,
@@ -202,6 +206,19 @@ async function runTests() {
     check(
         "invalid email is rejected",
         response.status === 400 && response.body.errors[0].field === "email"
+    );
+
+    response = await request("POST", "/auth/register", {
+        body: {
+            name: "Sneaky Admin",
+            email: `admin-${Date.now()}@example.com`,
+            password: PASSWORD,
+            role: "admin",
+        },
+    });
+    check(
+        "registration cannot self-assign the admin role",
+        response.status === 201 && response.body.user.role === "user"
     );
 
     // --- login -------------------------------------------------------------
@@ -328,6 +345,227 @@ async function runTests() {
     response = await request("DELETE", `/students/${injectedId}`, { token });
     check("deleting twice returns 404", response.status === 404);
 
+    // --- account settings (profile / password / roles) -------------------
+    const secondEmail = `second-${Date.now()}@example.com`;
+    response = await request("POST", "/auth/register", {
+        body: { name: "Second User", email: secondEmail, password: PASSWORD },
+    });
+    check("second account registers", response.status === 201);
+
+    response = await request("PATCH", "/auth/profile", {
+        token,
+        body: { name: "Smoke Tester Renamed" },
+    });
+    check(
+        "profile name update works",
+        response.status === 200 && response.body.user.name === "Smoke Tester Renamed"
+    );
+
+    response = await request("PATCH", "/auth/profile", {
+        token,
+        body: { email: secondEmail },
+    });
+    check("profile cannot take another user's email", response.status === 409);
+
+    response = await request("PATCH", "/auth/profile", { token, body: { name: "x" } });
+    check(
+        "invalid profile name is rejected",
+        response.status === 400 && response.body.errors.some((e) => e.field === "name")
+    );
+
+    response = await request("PATCH", "/auth/profile", { token, body: {} });
+    check("empty profile update is rejected", response.status === 400);
+
+    response = await request("PATCH", "/auth/password", {
+        token,
+        body: { currentPassword: "wrong-password-123", newPassword: NEW_PASSWORD },
+    });
+    check(
+        "wrong current password is rejected",
+        response.status === 401 && response.body.code === "BAD_PASSWORD"
+    );
+
+    response = await request("PATCH", "/auth/password", {
+        token,
+        body: { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
+    });
+    check("password change succeeds", response.status === 200);
+
+    response = await request("POST", "/auth/login", {
+        body: { email, password: NEW_PASSWORD },
+    });
+    check("login works with the new password", response.status === 200);
+
+    response = await request("POST", "/auth/login", {
+        body: { email, password: PASSWORD },
+    });
+    check("old password no longer works", response.status === 401);
+
+    response = await request("GET", "/auth/users", { token });
+    check(
+        "non-admin cannot list users",
+        response.status === 403 && response.body.code === "FORBIDDEN"
+    );
+
+    // --- list: search / filter / sort / pagination / export --------------
+    response = await request("GET", "/students?page=1&limit=10", { token });
+    check(
+        "list returns a pagination envelope",
+        response.status === 200 &&
+            Array.isArray(response.body.students) &&
+            response.body.pagination.total >= 1 &&
+            response.body.pagination.totalPages >= 1
+    );
+
+    response = await request("GET", "/students?limit=1000", { token });
+    check(
+        "limit is clamped to 100",
+        response.status === 200 && response.body.pagination.limit === 100
+    );
+
+    const uniqueName = `Zebulon Searchable ${Date.now()}`;
+    response = await request("POST", "/students", {
+        token,
+        body: { name: uniqueName, age: 19, grade: "11" },
+    });
+    check("create student for the search test", response.status === 201);
+    const searchId = response.body._id;
+
+    response = await request(
+        "GET",
+        `/students?search=${encodeURIComponent(uniqueName)}`,
+        { token }
+    );
+    check(
+        "search finds a student by name",
+        response.status === 200 &&
+            response.body.pagination.total === 1 &&
+            response.body.students[0]._id === searchId
+    );
+
+    response = await request("GET", "/students?search=zz-no-such-student-zz", { token });
+    check(
+        "search can return zero results",
+        response.status === 200 && response.body.pagination.total === 0
+    );
+
+    response = await request("GET", "/students?grade=11", { token });
+    check(
+        "grade filter narrows the list",
+        response.status === 200 &&
+            response.body.students.every((s) => s.grade === "11")
+    );
+
+    response = await request("GET", "/students?sortBy=name&order=asc", { token });
+    check(
+        "sorting by name works",
+        response.status === 200 &&
+            response.body.students.every(
+                (s, i, all) => i === 0 || all[i - 1].name.localeCompare(s.name) <= 0
+            )
+    );
+
+    response = await request("GET", "/students?page=999", { token });
+    check(
+        "out-of-range page returns an empty list",
+        response.status === 200 && response.body.students.length === 0
+    );
+
+    response = await request("GET", "/students/grades", { token });
+    check(
+        "distinct grades endpoint",
+        response.status === 200 &&
+            Array.isArray(response.body.grades) &&
+            response.body.grades.includes("10") &&
+            response.body.grades.includes("11")
+    );
+
+    response = await request("GET", "/students/export", { token });
+    check(
+        "CSV export returns a CSV file",
+        response.status === 200 &&
+            /text\/csv/.test(response.headers.get("content-type") || "") &&
+            response.text.includes("Name,Age,Grade") &&
+            response.text.includes("Zebulon")
+    );
+
+    response = await request("GET", "/students/export", {});
+    check("CSV export requires a token", response.status === 401);
+
+    // --- dashboard & activity log ---------------------------------------
+    response = await request("GET", "/stats/dashboard", { token });
+    check(
+        "dashboard returns totals",
+        response.status === 200 &&
+            response.body.totals.students >= 1 &&
+            typeof response.body.totals.avgAge === "number" &&
+            typeof response.body.totals.grades === "number"
+    );
+    check(
+        "dashboard grade distribution",
+        Array.isArray(response.body.gradeDistribution) &&
+            response.body.gradeDistribution.some((g) => g.grade === "10" && g.count >= 1)
+    );
+    check(
+        "dashboard age distribution has four buckets",
+        Array.isArray(response.body.ageDistribution) &&
+            response.body.ageDistribution.length === 4 &&
+            response.body.ageDistribution.every((b) => typeof b.count === "number")
+    );
+    check(
+        "dashboard monthly adds covers six months",
+        Array.isArray(response.body.monthlyAdds) && response.body.monthlyAdds.length === 6
+    );
+    check(
+        "dashboard recent students",
+        Array.isArray(response.body.recentStudents) && response.body.recentStudents.length >= 1
+    );
+    check(
+        "dashboard recent activity",
+        Array.isArray(response.body.recentActivity) && response.body.recentActivity.length >= 1
+    );
+
+    response = await request("GET", "/activity?page=1&limit=5", { token });
+    check(
+        "activity log is paginated",
+        response.status === 200 &&
+            Array.isArray(response.body.items) &&
+            response.body.items.length >= 1 &&
+            response.body.pagination.total >= 1
+    );
+    check(
+        "activity entries carry a description",
+        response.body.items.every((i) => typeof i.description === "string" && i.description.length > 0)
+    );
+
+    response = await request("GET", "/activity?limit=100", { token });
+    const actions = response.body.items.map((i) => i.action);
+    check("student creation was logged", actions.includes("student.create"));
+    check("login was logged", actions.includes("auth.login"));
+    check("password change was logged", actions.includes("user.password_change"));
+
+    // --- rate limiting on login -----------------------------------------
+    const limitedEmail = `limited-${Date.now()}@example.com`;
+    let rateLimited = false;
+
+    for (let attempt = 0; attempt <= LOGIN_RATE_MAX + 2; attempt += 1) {
+        response = await request("POST", "/auth/login", {
+            body: { email: limitedEmail, password: "wrong-password" },
+        });
+
+        if (response.status === 429) {
+            rateLimited = true;
+            break;
+        }
+    }
+
+    check(
+        "login rate limit kicks in",
+        rateLimited &&
+            response.body.code === "RATE_LIMITED" &&
+            Boolean(response.headers.get("retry-after"))
+    );
+
     // --- malformed input ---------------------------------------------------
     response = await request("POST", "/auth/login", { rawBody: "{not json" });
     check("malformed JSON is rejected", response.status === 400);
@@ -337,6 +575,7 @@ async function runTests() {
 
     // --- cleanup -----------------------------------------------------------
     await request("DELETE", `/students/${studentId}`, { token });
+    await request("DELETE", `/students/${searchId}`, { token });
 }
 
 async function main() {

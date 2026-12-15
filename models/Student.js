@@ -30,4 +30,10 @@ const studentSchema = new mongoose.Schema(
     { timestamps: true }
 );
 
+// Indexes for the list endpoint: name search/sort, grade filter and
+// "recently created" ordering.
+studentSchema.index({ name: 1 });
+studentSchema.index({ grade: 1 });
+studentSchema.index({ createdAt: -1 });
+
 module.exports = mongoose.model("Student", studentSchema);
