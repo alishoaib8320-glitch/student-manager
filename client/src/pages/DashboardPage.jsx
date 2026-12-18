@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { getDashboard } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import StatCard from '../components/StatCard';
 import BarChart from '../components/BarChart';
 import LineChart from '../components/LineChart';
@@ -53,6 +54,8 @@ function SkeletonBlock() {
 }
 
 export default function DashboardPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -235,12 +238,14 @@ export default function DashboardPage() {
               <EmptyState
                 icon={Users}
                 title="No students yet"
-                hint="Add your first student to get started."
+                hint={isAdmin ? 'Add your first student to get started.' : 'No student records have been added yet.'}
                 action={
-                  <Link to="/students/new" className="btn btn--primary">
-                    <Plus size={15} aria-hidden="true" />
-                    Add Student
-                  </Link>
+                  isAdmin ? (
+                    <Link to="/students/new" className="btn btn--primary">
+                      <Plus size={15} aria-hidden="true" />
+                      Add Student
+                    </Link>
+                  ) : undefined
                 }
               />
             )}
@@ -248,28 +253,30 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      <section className="card">
-        <header className="card__header">
-          <div>
-            <h2 className="card__title">Recent activity</h2>
-            <p className="card__subtitle">Latest actions across the system</p>
+      {isAdmin ? (
+        <section className="card">
+          <header className="card__header">
+            <div>
+              <h2 className="card__title">Recent activity</h2>
+              <p className="card__subtitle">Latest actions across the system</p>
+            </div>
+            <Link className="card__link" to="/activity">
+              View all
+            </Link>
+          </header>
+          <div className="card__body">
+            {recentActivity.length ? (
+              <ActivityFeed items={recentActivity} />
+            ) : (
+              <EmptyState
+                icon={CalendarPlus}
+                title="No activity yet"
+                hint="Actions like logins and student changes will show up here."
+              />
+            )}
           </div>
-          <Link className="card__link" to="/activity">
-            View all
-          </Link>
-        </header>
-        <div className="card__body">
-          {recentActivity.length ? (
-            <ActivityFeed items={recentActivity} />
-          ) : (
-            <EmptyState
-              icon={CalendarPlus}
-              title="No activity yet"
-              hint="Actions like logins and student changes will show up here."
-            />
-          )}
-        </div>
-      </section>
+        </section>
+      ) : null}
     </div>
   );
 }

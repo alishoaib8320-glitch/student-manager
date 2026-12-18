@@ -353,27 +353,45 @@ async function run() {
             );
         });
 
-        // 2. Registration stays non-admin; test fixture promotion is direct DB setup.
-        await step("non-admin registration is denied student data", async () => {
+        // 2. Registration stays non-admin; members get a read-only directory.
+        //    Promotions are direct DB setup (no UI or API path grants admin).
+        await step("non-admin registration gets read-only directory access", async () => {
             await h.clickByText("Create account", '[role="tab"]');
             await h.waitFor(`document.querySelector("#auth-name") !== null`);
             await h.setNativeValue("#auth-name", "E2E Tester");
             await h.setNativeValue("#auth-email", email);
             await h.setNativeValue("#auth-password", password);
             await h.click(".auth-card .btn--block");
-            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
-            check("new registration does not grant student-record access", true);
+            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`);
+            check("new registration does not grant admin access", true);
             const links = await h.evaluate(
                 `[...document.querySelectorAll(".topbar__nav .topbar__link")].map((link) => link.textContent.trim())`
             );
-            check("non-admin navigation only exposes Profile", JSON.stringify(links) === JSON.stringify(["Profile"]), JSON.stringify(links));
+            check(
+                "non-admin navigation exposes Dashboard, Students and Profile",
+                JSON.stringify(links) === JSON.stringify(["Dashboard", "Students", "Profile"]),
+                JSON.stringify(links)
+            );
+            const createLinks = await h.evaluate(
+                `document.querySelectorAll('a[href="/students/new"]').length`
+            );
+            check("non-admin dashboard hides create-student actions", createLinks === 0, `got ${createLinks}`);
+            await h.navigate(`${BASE}/students/new`);
+            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
+            check("non-admin cannot open the create-student form", true);
+            await h.navigate(`${BASE}/activity`);
+            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
+            check("non-admin cannot open the activity log", true);
+            await h.navigate(`${BASE}/users`);
+            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
+            check("non-admin cannot open the users page", true);
 
             const result = await promoteE2eAdmin(email);
             if (result.matchedCount !== 1) throw new Error("could not promote the isolated E2E account");
             await h.click('button[aria-label="Account menu"]');
             await h.waitFor(`document.querySelector(".user-menu") !== null`);
             await h.clickByText("Log out", ".user-menu button");
-            await h.waitFor(`location.pathname === "/login"`);
+            await h.waitFor(`location.pathname === "/login" && document.querySelector("#auth-email") !== null`);
             await h.setNativeValue("#auth-email", email);
             await h.setNativeValue("#auth-password", password);
             await h.click(".auth-card .btn--block");
@@ -692,6 +710,82 @@ async function run() {
                 `location.pathname === "/login" && location.search.includes("login-required")`
             );
             check("unauthenticated access redirects to /login?reason=login-required", true);
+        });
+
+        // 15b. A regular member can browse classmates read-only ---------------
+        await step("member browses classmates read-only", async () => {
+            const viewerEmail = `e2e-viewer-${Date.now()}@example.com`;
+            await h.navigate(`${BASE}/login`);
+            await h.waitFor(`document.querySelector(".auth-tabs") !== null`);
+            await h.clickByText("Create account", '[role="tab"]');
+            await h.waitFor(`document.querySelector("#auth-name") !== null`);
+            await h.setNativeValue("#auth-name", "E2E Viewer");
+            await h.setNativeValue("#auth-email", viewerEmail);
+            await h.setNativeValue("#auth-password", "viewer-password-123");
+            await h.click(".auth-card .btn--block");
+            await h.waitFor(
+                `location.pathname === "/" && document.querySelector(".student-feature__student") !== null`,
+                12000
+            );
+            const links = await h.evaluate(
+                `[...document.querySelectorAll(".topbar__nav .topbar__link")].map((link) => link.textContent.trim())`
+            );
+            check(
+                "member navigation shows Dashboard, Students and Profile",
+                JSON.stringify(links) === JSON.stringify(["Dashboard", "Students", "Profile"]),
+                JSON.stringify(links)
+            );
+            check(
+                "member dashboard shows student data without an add button",
+                await h.evaluate(
+                    `document.querySelector('a[href="/students/new"]') === null &&
+                     document.querySelector(".student-feature__student").textContent.includes("E2E Student One")`
+                )
+            );
+
+            await h.evaluate(`document.querySelector('a[href="/students"]').click()`);
+            await h.waitFor(
+                `location.pathname === "/students" && document.querySelectorAll("table.table tbody tr").length === 1`
+            );
+            const readOnly = await h.evaluate(`({
+                addButton: Boolean(document.querySelector('a[href="/students/new"]')),
+                exportButton: [...document.querySelectorAll("button")].some((b) => b.textContent.includes("Export CSV")),
+                editButtons: document.querySelectorAll('button[aria-label^="Edit "]').length,
+                deleteButtons: document.querySelectorAll('button[aria-label^="Delete "]').length,
+                viewButtons: document.querySelectorAll('button[aria-label^="View "]').length
+            })`);
+            check(
+                "member directory is read-only (no add, export, edit or delete controls)",
+                !readOnly.addButton && !readOnly.exportButton && readOnly.editButtons === 0 &&
+                    readOnly.deleteButtons === 0 && readOnly.viewButtons === 1,
+                JSON.stringify(readOnly)
+            );
+
+            await h.click('button[aria-label="View E2E Student One"]');
+            await h.waitFor(
+                `/^\\/students\\/[a-f0-9]+$/.test(location.pathname) && document.querySelector(".student-profile-tabs") !== null`
+            );
+            const detail = await h.evaluate(`({
+                hasEdit: [...document.querySelectorAll("button")].some((b) => b.textContent.includes("Edit profile")),
+                hasDelete: [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Delete"),
+                hasName: document.body.textContent.includes("E2E Student One"),
+                tabs: document.querySelectorAll(".student-profile-tabs__tab").length
+            })`);
+            check(
+                "member can open a classmate's profile read-only",
+                detail.hasName && detail.tabs === 5 && !detail.hasEdit && !detail.hasDelete,
+                JSON.stringify(detail)
+            );
+
+            const studentPath = await h.evaluate(`location.pathname`);
+            await h.navigate(`${BASE}${studentPath}/edit`);
+            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
+            check("member cannot open the edit-student form", true);
+
+            await h.click('button[aria-label="Account menu"]');
+            await h.waitFor(`document.querySelector(".user-menu") !== null`);
+            await h.clickByText("Log out", ".user-menu button");
+            await h.waitFor(`location.pathname === "/login" && document.querySelector("#auth-email") !== null`);
         });
 
         // 16. OAuth one-use ticket failure handling --------------------------

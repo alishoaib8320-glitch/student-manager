@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 export default function StudentFeature({ students = [], total = 0 }) {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const records = useMemo(() => students.filter((student) => student?._id), [students]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const index = records.length ? selectedIndex % records.length : 0;
@@ -22,7 +25,9 @@ export default function StudentFeature({ students = [], total = 0 }) {
           A clear view of student records and recent admissions.
         </p>
         <div className="student-feature__actions">
-          <Link to="/students/new" className="btn btn--primary"><Plus size={15} aria-hidden="true" /> Add student</Link>
+          {isAdmin ? (
+            <Link to="/students/new" className="btn btn--primary"><Plus size={15} aria-hidden="true" /> Add student</Link>
+          ) : null}
           <Link to="/students" className="btn btn--secondary">Student directory <ArrowUpRight size={15} aria-hidden="true" /></Link>
         </div>
       </div>
@@ -70,7 +75,9 @@ export default function StudentFeature({ students = [], total = 0 }) {
         ) : (
           <div className="student-feature__empty">
             <p>No student records yet.</p>
-            <Link to="/students/new">Add the first student <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            {isAdmin ? (
+              <Link to="/students/new">Add the first student <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            ) : null}
           </div>
         )}
         <p className="student-feature__total">{total} student {total === 1 ? 'record' : 'records'} in the directory</p>

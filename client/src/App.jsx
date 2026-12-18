@@ -46,14 +46,14 @@ export default function App() {
 
                 <Route element={<ProtectedRoute />}>
                   <Route element={<Layout />}>
+                    <Route path="/" element={<DashboardPage />} />
+                    <Route path="/students" element={<StudentsPage />} />
+                    <Route path="/students/:id" element={<StudentDetailPage />} />
                     <Route path="/profile" element={<ProfilePage />} />
                     <Route path="/access-denied" element={<AccessDeniedPage />} />
 
                     <Route element={<ProtectedRoute requireAdmin />}>
-                      <Route path="/" element={<DashboardPage />} />
-                      <Route path="/students" element={<StudentsPage />} />
                       <Route path="/students/new" element={<StudentFormPage />} />
-                      <Route path="/students/:id" element={<StudentDetailPage />} />
                       <Route path="/students/:id/edit" element={<StudentFormPage />} />
                       <Route path="/activity" element={<ActivityPage />} />
                       <Route path="/users" element={<UsersPage />} />

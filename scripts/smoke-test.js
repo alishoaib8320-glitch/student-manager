@@ -480,13 +480,44 @@ async function runTests() {
     const registeredToken = response.body.token;
 
     response = await request("GET", "/students", { token: registeredToken });
-    check("non-admin user receives 403 for student listing", response.status === 403 && response.body?.code === "FORBIDDEN");
+    check(
+        "signed-in member can browse the student directory read-only",
+        response.status === 200 && Array.isArray(response.body.students)
+    );
     response = await request("GET", "/students/000000000000000000000000", { token: registeredToken });
-    check("non-admin user receives 403 before a student ID is resolved", response.status === 403);
+    check("member reading a missing student gets a normal 404", response.status === 404);
+    response = await request("GET", "/students/grades", { token: registeredToken });
+    check(
+        "member can load grade filters for the directory",
+        response.status === 200 && Array.isArray(response.body.grades)
+    );
+    response = await request("POST", "/students", {
+        token: registeredToken,
+        body: { name: "Member Created", age: 15, grade: "10" },
+    });
+    check(
+        "non-admin member cannot create a student",
+        response.status === 403 && response.body?.code === "FORBIDDEN"
+    );
+    response = await request("PUT", "/students/000000000000000000000000", {
+        token: registeredToken,
+        body: { name: "Member Edited" },
+    });
+    check("non-admin member cannot update a student", response.status === 403);
+    response = await request("DELETE", "/students/000000000000000000000000", {
+        token: registeredToken,
+    });
+    check("non-admin member cannot delete a student", response.status === 403);
     response = await request("GET", "/students/export", { token: registeredToken });
     check("non-admin user cannot export student records", response.status === 403);
     response = await request("GET", "/stats/dashboard", { token: registeredToken });
-    check("non-admin user cannot access student analytics", response.status === 403);
+    check(
+        "member can view dashboard aggregates without activity data",
+        response.status === 200 &&
+            typeof response.body.totals?.students === "number" &&
+            Array.isArray(response.body.recentActivity) &&
+            response.body.recentActivity.length === 0
+    );
     response = await request("GET", "/activity", { token: registeredToken });
     check("non-admin user cannot read activity that contains student data", response.status === 403);
     response = await request("PATCH", "/auth/profile", {
@@ -549,13 +580,33 @@ async function runTests() {
     response = await request("POST", "/auth/login", { body: { email, password: PASSWORD } });
     const facultyToken = response.body?.token;
     response = await request("GET", "/students", { token: facultyToken });
-    check("faculty role cannot access unassigned student records", response.status === 403);
+    check(
+        "faculty role can browse student records",
+        response.status === 200 && Array.isArray(response.body.students)
+    );
+    response = await request("POST", "/students", {
+        token: facultyToken,
+        body: { name: "Faculty Created", age: 15, grade: "10" },
+    });
+    check("faculty role cannot create or change student records", response.status === 403);
 
     await setSmokeUserRole(email, "student");
     response = await request("POST", "/auth/login", { body: { email, password: PASSWORD } });
     const studentToken = response.body?.token;
-    response = await request("GET", "/students/000000000000000000000000", { token: studentToken });
-    check("student role cannot browse another student by ID", response.status === 403);
+    response = await request("GET", "/students", { token: studentToken });
+    check(
+        "student role can browse classmates",
+        response.status === 200 && Array.isArray(response.body.students)
+    );
+    response = await request("PUT", "/students/000000000000000000000000", {
+        token: studentToken,
+        body: { name: "Student Edited" },
+    });
+    check("student role cannot edit records", response.status === 403);
+    response = await request("DELETE", "/students/000000000000000000000000", {
+        token: studentToken,
+    });
+    check("student role cannot delete records", response.status === 403);
     response = await request("GET", "/students/export", { token: studentToken });
     check("student role cannot download an export", response.status === 403);
 
@@ -571,8 +622,20 @@ async function runTests() {
     let token = response.body.token;
     const formerAdminToken = token;
     await setSmokeUserRole(email, "user");
+    response = await request("GET", "/students/export", { token: formerAdminToken });
+    check(
+        "a stale admin JWT loses admin access immediately after database demotion",
+        response.status === 403
+    );
     response = await request("GET", "/students", { token: formerAdminToken });
-    check("a stale admin JWT loses access immediately after database demotion", response.status === 403);
+    check("a demoted admin keeps read-only directory access", response.status === 200);
+    response = await request("GET", "/stats/dashboard", { token: formerAdminToken });
+    check(
+        "a stale admin JWT stops receiving dashboard activity right after demotion",
+        response.status === 200 &&
+            Array.isArray(response.body.recentActivity) &&
+            response.body.recentActivity.length === 0
+    );
     await setSmokeUserRole(email, "admin");
     response = await request("POST", "/auth/login", { body: { email, password: PASSWORD } });
     token = response.body.token;
@@ -896,6 +959,12 @@ async function runTests() {
     });
     check("create student for the search test", response.status === 201);
     const searchId = response.body._id;
+
+    response = await request("GET", `/students/${searchId}`, { token: secondToken });
+    check(
+        "member can open another student's full profile by ID",
+        response.status === 200 && response.body._id === searchId && response.body.name === uniqueName
+    );
 
     response = await request(
         "GET",

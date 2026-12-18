@@ -16,11 +16,18 @@ export const NAV_ITEMS = [
   { to: '/profile', label: 'Profile', icon: UserRound },
 ];
 
+const ADMIN_ONLY_PATHS = new Set(['/activity']);
+const USERS_ITEM = { to: '/users', label: 'Users', icon: Users };
+
+/** Navigation links for a role. Members browse the directory read-only. */
+export function navItemsFor(role) {
+  if (role === 'admin') return [...NAV_ITEMS, USERS_ITEM];
+  return NAV_ITEMS.filter((item) => !ADMIN_ONLY_PATHS.has(item.to));
+}
+
 export default function Sidebar({ open, onClose }) {
   const { user } = useAuth();
-  const items = user?.role === 'admin'
-    ? [...NAV_ITEMS, { to: '/users', label: 'Users', icon: Users }]
-    : [{ to: '/profile', label: 'Profile', icon: UserRound }];
+  const items = navItemsFor(user?.role);
 
   return (
     <>
@@ -32,7 +39,7 @@ export default function Sidebar({ open, onClose }) {
       />
       <aside className={`sidebar${open ? ' sidebar--open' : ''}`} aria-label="Main navigation">
         <div className="sidebar__head">
-          <NavLink to={user?.role === 'admin' ? '/' : '/profile'} className="sidebar__logo" onClick={onClose}>
+          <NavLink to="/" className="sidebar__logo" onClick={onClose}>
             <span className="sidebar__logo-text">StudentHub</span>
           </NavLink>
           <button

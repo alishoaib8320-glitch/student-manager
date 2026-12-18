@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { deleteStudent, exportStudentsCsv, listGrades, listStudents } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import ConfirmDialog from '../components/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
@@ -58,7 +59,9 @@ function TableSkeleton({ rows = 6 }) {
 
 export default function StudentsPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { pushToast } = useToast();
+  const isAdmin = user?.role === 'admin';
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -191,22 +194,24 @@ export default function StudentsPage() {
 
   return (
     <div className="page">
-      <div className="page__actions">
-        <button
-          type="button"
-          className="btn btn--secondary"
-          onClick={handleExport}
-          disabled={exporting || loading}
-          aria-busy={exporting || undefined}
-        >
-          <Download size={15} aria-hidden="true" />
-          {exporting ? 'Exporting…' : 'Export CSV'}
-        </button>
-        <Link to="/students/new" className="btn btn--primary">
-          <Plus size={15} aria-hidden="true" />
-          Add Student
-        </Link>
-      </div>
+      {isAdmin ? (
+        <div className="page__actions">
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={handleExport}
+            disabled={exporting || loading}
+            aria-busy={exporting || undefined}
+          >
+            <Download size={15} aria-hidden="true" />
+            {exporting ? 'Exporting…' : 'Export CSV'}
+          </button>
+          <Link to="/students/new" className="btn btn--primary">
+            <Plus size={15} aria-hidden="true" />
+            Add Student
+          </Link>
+        </div>
+      ) : null}
 
       <div className="card card--flush">
         <div className="toolbar">
@@ -255,7 +260,9 @@ export default function StudentsPage() {
               hint={
                 hasFilters
                   ? 'Try a different search term or clear the grade filter.'
-                  : 'Add your first student to get started.'
+                  : isAdmin
+                    ? 'Add your first student to get started.'
+                    : 'No student records have been added yet.'
               }
               action={
                 hasFilters ? (
@@ -269,12 +276,12 @@ export default function StudentsPage() {
                   >
                     Clear filters
                   </button>
-                ) : (
+                ) : isAdmin ? (
                   <Link to="/students/new" className="btn btn--primary">
                     <Plus size={15} aria-hidden="true" />
                     Add student
                   </Link>
-                )
+                ) : undefined
               }
             />
           </div>
@@ -342,24 +349,28 @@ export default function StudentsPage() {
                           >
                             <Eye size={15} aria-hidden="true" />
                           </button>
-                          <button
-                            type="button"
-                            className="icon-btn icon-btn--sm"
-                            aria-label={`Edit ${student.name}`}
-                            title="Edit"
-                            onClick={() => navigate(`/students/${student._id}/edit`)}
-                          >
-                            <Pencil size={15} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-btn icon-btn--sm icon-btn--danger"
-                            aria-label={`Delete ${student.name}`}
-                            title="Delete"
-                            onClick={() => setDeleting(student)}
-                          >
-                            <Trash2 size={15} aria-hidden="true" />
-                          </button>
+                          {isAdmin ? (
+                            <>
+                              <button
+                                type="button"
+                                className="icon-btn icon-btn--sm"
+                                aria-label={`Edit ${student.name}`}
+                                title="Edit"
+                                onClick={() => navigate(`/students/${student._id}/edit`)}
+                              >
+                                <Pencil size={15} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn icon-btn--sm icon-btn--danger"
+                                aria-label={`Delete ${student.name}`}
+                                title="Delete"
+                                onClick={() => setDeleting(student)}
+                              >
+                                <Trash2 size={15} aria-hidden="true" />
+                              </button>
+                            </>
+                          ) : null}
                         </div>
                       </td>
                     </tr>

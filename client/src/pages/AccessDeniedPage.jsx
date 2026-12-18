@@ -8,8 +8,13 @@ export default function AccessDeniedPage() {
       <EmptyState
         icon={ShieldCheck}
         title="Administrator access required"
-        hint="Student records and college reporting are available only to authorized administrators."
-        action={<Link className="btn btn--secondary" to="/profile">Open your profile</Link>}
+        hint="This page is available only to administrators. You can still browse the student directory in read-only mode."
+        action={
+          <div className="empty-state__actions">
+            <Link className="btn btn--primary" to="/students">Open student directory</Link>
+            <Link className="btn btn--secondary" to="/profile">Open your profile</Link>
+          </div>
+        }
       />
     </div>
   );

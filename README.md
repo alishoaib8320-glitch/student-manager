@@ -54,9 +54,12 @@ npm start           # http://localhost:8000
 
 Open the app, choose **Register**, and create the first account. Accounts are
 registered with the `user` role - the API never accepts a role from the
-client. In MongoDB, promote an account with
+client. Every signed-in account can browse the student directory and view
+student profiles in read-only mode; only `admin` accounts can add, edit,
+delete, or export records, or open the activity log and Users page. In
+MongoDB, promote an account with
 `db.users.updateOne({ email: "you@example.com" }, { $set: { role: "admin" } })`
-to unlock the admin-only Users page.
+(then refresh the app).
 
 ## Authentication
 
@@ -134,7 +137,7 @@ npm test
 ```
 
 `scripts/smoke-test.js` starts the real server against a throwaway
-`student_manager_smoke` database on port 8099, runs 107 checks (auth, Google/GitHub
+`student_manager_smoke` database on port 8099, runs 117 checks (auth, Google/GitHub
 OAuth callback flows, Phase 1 student profiles and validation, rate limiting,
 CRUD, search/sort/pagination, CSV export, dashboard stats, activity log,
 profile/password changes, role checks), then drops the database. MongoDB must
@@ -154,9 +157,10 @@ your real data is untouched). It clicks through the real UI: register/login,
 dashboard, student create/search/sort/edit/delete with confirmation dialog,
 activity log, profile update, dark mode persistence, CSV download, logout,
 auth-guard redirects, the SPA 404 page, and asserts zero console errors -
-38 checks in total, including OAuth UI/error handling, student profile
-form/tabs, admin-only access control (a fresh registration is denied student
-records and only sees Profile until an administrator promotes it), the
+47 checks in total, including OAuth UI/error handling, student profile
+form/tabs, read-only member access (a fresh registration can browse classmates
+and open their profiles but sees no add/export/edit/delete controls, and is
+redirected from admin-only pages until an administrator promotes it), the
 recent-student carousel, and real-record navigation. Start the API first:
 
 ```bash
@@ -213,11 +217,14 @@ password; they continue to sign in through their provider.
 ## Security notes
 
 - JWTs are HS256-signed and verified with the same configured secret.
-- Student records, dashboard analytics, activity log and CSV export are
-  administrator-only: routes re-read the user's role from the database on
-  every request, so a demoted account loses access immediately even with a
-  still-valid token (covered by tests). Unauthenticated requests get 401,
-  authenticated non-admins get 403.
+- Reading vs writing student records is enforced on the server: any signed-in
+  member can list students, load grade filters and open a student profile
+  (read-only), while creating, updating, deleting, CSV export, the activity
+  log, the user list and activity data on the dashboard are administrator-only
+  (401 unauthenticated, 403 non-admin). Write/privileged routes re-read the
+  user's role from the database on every request, so a demoted account loses
+  admin access immediately even with a still-valid token (covered by tests).
+  Non-admin dashboard responses omit the activity feed.
 - The `role` claim is never read from the client: registration defaults to
   `user`, profile updates cannot change it, and OAuth exchanges assign the
   least-privilege role.
@@ -235,4 +242,4 @@ password; they continue to sign in through their provider.
 
 See `git log` - the baseline commit is the original plain HTML/CSS/JS
 version; the MERN rewrite was built on top of it incrementally, keeping the
-35 original API checks green throughout (now 107).
+35 original API checks green throughout (now 117).

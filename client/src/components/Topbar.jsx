@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, LogOut, Menu, Moon, Sun, UserRound } from 'lucide-react';
-import { NAV_ITEMS } from './Sidebar';
+import { navItemsFor } from './Sidebar';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 
@@ -14,14 +14,12 @@ function pageTitle(pathname) {
   if (pathname === '/profile') return 'Profile';
   if (pathname === '/activity') return 'Activity';
   if (pathname === '/users') return 'Users';
-  return 'Student Manager';
+  return 'StudentHub';
 }
 
 export default function Topbar({ onMenuClick }) {
   const { user, logout } = useAuth();
-  const navItems = user?.role === 'admin'
-    ? [...NAV_ITEMS, { to: '/users', label: 'Users', end: false }]
-    : [{ to: '/profile', label: 'Profile', end: false }];
+  const navItems = navItemsFor(user?.role);
   const { theme, toggleTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -73,7 +71,7 @@ export default function Topbar({ onMenuClick }) {
         >
           <Menu size={18} aria-hidden="true" />
         </button>
-        <Link className="topbar__brand" to={user?.role === 'admin' ? '/' : '/profile'}>StudentHub</Link>
+        <Link className="topbar__brand" to="/">StudentHub</Link>
       </div>
 
       <nav className="topbar__nav" aria-label="Primary navigation">

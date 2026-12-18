@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Calendar, Clock, Pencil, Trash2, UserRound } from 'lucide-react';
 import { deleteStudent, getStudent } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Badge from '../components/Badge';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -73,7 +74,9 @@ function DetailSkeleton() {
 export default function StudentDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { pushToast } = useToast();
+  const isAdmin = user?.role === 'admin';
 
   const [student, setStudent] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -227,14 +230,16 @@ export default function StudentDetailPage() {
               {admission.enrollmentStatus ? <Badge tone={admission.enrollmentStatus === 'active' ? 'success' : 'info'}>{admission.enrollmentStatus.replaceAll('_', ' ')}</Badge> : null}
             </div>
           </div>
-          <div className="detail-hero__actions">
-            <button type="button" className="btn btn--secondary" onClick={() => navigate(`/students/${student._id}/edit`)}>
-              <Pencil size={15} aria-hidden="true" /> Edit profile
-            </button>
-            <button type="button" className="btn btn--danger" onClick={() => setConfirmOpen(true)}>
-              <Trash2 size={15} aria-hidden="true" /> Delete
-            </button>
-          </div>
+          {isAdmin ? (
+            <div className="detail-hero__actions">
+              <button type="button" className="btn btn--secondary" onClick={() => navigate(`/students/${student._id}/edit`)}>
+                <Pencil size={15} aria-hidden="true" /> Edit profile
+              </button>
+              <button type="button" className="btn btn--danger" onClick={() => setConfirmOpen(true)}>
+                <Trash2 size={15} aria-hidden="true" /> Delete
+              </button>
+            </div>
+          ) : null}
         </div>
 
         <dl className="detail-meta student-profile-overview">
@@ -279,15 +284,17 @@ export default function StudentDetailPage() {
         </div>
       </section>
 
-      <ConfirmDialog
-        open={confirmOpen}
-        title="Delete student"
-        message={`Are you sure you want to delete "${student.name}"? This action cannot be undone.`}
-        confirmLabel="Delete"
-        loading={deleteBusy}
-        onConfirm={handleDelete}
-        onCancel={() => !deleteBusy && setConfirmOpen(false)}
-      />
+      {isAdmin ? (
+        <ConfirmDialog
+          open={confirmOpen}
+          title="Delete student"
+          message={`Are you sure you want to delete "${student.name}"? This action cannot be undone.`}
+          confirmLabel="Delete"
+          loading={deleteBusy}
+          onConfirm={handleDelete}
+          onCancel={() => !deleteBusy && setConfirmOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }
