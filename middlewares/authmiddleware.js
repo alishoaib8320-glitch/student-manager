@@ -1,5 +1,6 @@
 const jwt = require("jsonwebtoken");
 const config = require("../config");
+const { isValidObjectId } = require("../utils/validation");
 
 const AUTH_HEADER_PATTERN = /^Bearer\s+(\S+)$/i;
 
@@ -34,7 +35,7 @@ const authMiddleware = (req, res, next) => {
             algorithms: [config.jwt.algorithm],
         });
 
-        if (!decoded || typeof decoded !== "object" || !decoded.id) {
+        if (!decoded || typeof decoded !== "object" || !isValidObjectId(decoded.id)) {
             return res.status(401).json({
                 message: "Invalid token.",
                 code: "TOKEN_INVALID",

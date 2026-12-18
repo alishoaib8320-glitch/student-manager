@@ -1,24 +1,42 @@
 /**
- * Role-based authorization. Roles come from the User schema
- * ("user" | "admin") and are embedded in the JWT by the auth middleware.
+ * Role authorization backed by the current User record (not just the role
+ * snapshot inside a still-valid JWT). This makes promotions/demotions take
+ * effect immediately and also rejects deleted accounts.
  */
+const User = require("../models/User");
+const { isValidObjectId } = require("../utils/validation");
+
 function requireRole(role) {
-    return (req, res, next) => {
-        if (!req.user) {
+    return async (req, res, next) => {
+        if (!req.user || !isValidObjectId(req.user.id)) {
             return res.status(401).json({
                 message: "Authentication required.",
                 code: "AUTH_REQUIRED",
             });
         }
 
-        if (req.user.role !== role) {
-            return res.status(403).json({
-                message: "You do not have permission to perform this action.",
-                code: "FORBIDDEN",
-            });
-        }
+        try {
+            const actor = await User.findById(req.user.id).select("role").lean();
+            if (!actor) {
+                return res.status(401).json({
+                    message: "This account no longer exists.",
+                    code: "USER_NOT_FOUND",
+                });
+            }
 
-        return next();
+            const currentRole = actor.role || "user";
+            req.user.role = currentRole;
+            if (currentRole !== role) {
+                return res.status(403).json({
+                    message: "You do not have permission to perform this action.",
+                    code: "FORBIDDEN",
+                });
+            }
+
+            return next();
+        } catch (err) {
+            return next(err);
+        }
     };
 }
 

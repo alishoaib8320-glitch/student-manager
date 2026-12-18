@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-const NAV_ITEMS = [
+export const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/students', label: 'Students', icon: GraduationCap },
   { to: '/activity', label: 'Activity', icon: Activity },
@@ -18,10 +18,9 @@ const NAV_ITEMS = [
 
 export default function Sidebar({ open, onClose }) {
   const { user } = useAuth();
-  const items =
-    user && user.role === 'admin'
-      ? [...NAV_ITEMS, { to: '/users', label: 'Users', icon: Users }]
-      : NAV_ITEMS;
+  const items = user?.role === 'admin'
+    ? [...NAV_ITEMS, { to: '/users', label: 'Users', icon: Users }]
+    : [{ to: '/profile', label: 'Profile', icon: UserRound }];
 
   return (
     <>
@@ -33,11 +32,8 @@ export default function Sidebar({ open, onClose }) {
       />
       <aside className={`sidebar${open ? ' sidebar--open' : ''}`} aria-label="Main navigation">
         <div className="sidebar__head">
-          <NavLink to="/" className="sidebar__logo" onClick={onClose}>
-            <span className="sidebar__logo-mark" aria-hidden="true">
-              <GraduationCap size={17} />
-            </span>
-            <span className="sidebar__logo-text">Student Manager</span>
+          <NavLink to={user?.role === 'admin' ? '/' : '/profile'} className="sidebar__logo" onClick={onClose}>
+            <span className="sidebar__logo-text">StudentHub</span>
           </NavLink>
           <button
             type="button"
@@ -50,7 +46,7 @@ export default function Sidebar({ open, onClose }) {
         </div>
 
         <nav className="sidebar__nav">
-          <p className="sidebar__section-label">Menu</p>
+          <p className="sidebar__section-label">Sections / Contents</p>
           <ul className="sidebar__list">
             {items.map(({ to, label, icon: Icon, end }) => (
               <li key={to}>

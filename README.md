@@ -1,11 +1,11 @@
-# Student Manager
+# StudentHub
 
-A full-stack **MERN** student-records application: **M**ongoDB (Mongoose),
+A full-stack **MERN** college student information system: **M**ongoDB (Mongoose),
 **E**xpress, **R**eact (Vite) and **N**ode.js, with JWT authentication,
 dashboard analytics, an activity log and CSV export.
 
 ```
-client/      React 19 + Vite SPA (dashboard, students, profile, activity)
+client/      React 18 + Vite SPA (clean professional theme, horizontal navbar, all workflows)
 server.js    Express app: API + serves the built SPA
 controllers/ request handlers (auth, students, stats, activity)
 routes/      thin Express routers
@@ -13,7 +13,7 @@ models/      Mongoose schemas (User, Student, Activity)
 middlewares/ auth, role check, rate limiting, CORS
 services/    activity-log writer
 utils/       validation, CSV helpers
-scripts/     smoke tests, dev launcher
+scripts/     smoke tests, dev launcher, safe data migrations
 ```
 
 ## Requirements
@@ -86,7 +86,7 @@ e.g. `RATE_LIMITED`, `EMAIL_TAKEN`, `TOKEN_EXPIRED`, `FORBIDDEN`).
 | `PATCH`  | `/auth/password`       | Yes   | Change password (needs `currentPassword`)          |
 | `GET`    | `/auth/users`          | Admin | List accounts                                      |
 | `GET`    | `/students`            | Yes   | List: `?search=&grade=&sortBy=name|age|createdAt&order=asc|desc&page=&limit=` → `{ students, pagination }` |
-| `POST`   | `/students`            | Yes   | Create (`name`, `age`, `grade`)                    |
+| `POST`   | `/students`            | Yes   | Create required `name`, `age`, `grade` plus optional profile blocks |
 | `GET`    | `/students/grades`     | Yes   | Distinct grades (filter dropdown)                  |
 | `GET`    | `/students/export`     | Yes   | CSV download (supports `search`/`grade`)           |
 | `GET`    | `/students/:id`        | Yes   | Read one                                           |
@@ -107,6 +107,26 @@ curl "http://localhost:8000/students?search=ali&sortBy=name&order=asc" \
   -H "Authorization: Bearer <token>"
 ```
 
+## Phase 1 student profiles
+
+The existing required `{ name, age, grade }` API remains supported. Optional
+`personalInfo`, `guardianInfo`, `admissionInfo`, and `academicInfo` objects add
+the Phase 1 profile fields. Department/course values are free text for now;
+Phase 2 will introduce managed references without hardcoded department lists.
+New records receive a unique `admissionInfo.studentId` automatically if none
+is supplied. Existing documents are not modified automatically.
+
+The profile migration is dry-run by default and only adds missing student IDs;
+it leaves all existing fields and timestamps untouched:
+
+```bash
+npm run migrate:student-profiles                 # inspect the target database; no changes
+npm run migrate:student-profiles -- --apply      # explicitly backfill IDs
+```
+
+Confirm `MONGO_URI` points to the intended database before using `--apply`.
+The script is idempotent and can be safely rerun.
+
 ## Tests
 
 ```bash
@@ -114,10 +134,11 @@ npm test
 ```
 
 `scripts/smoke-test.js` starts the real server against a throwaway
-`student_manager_smoke` database on port 8099, runs 69 end-to-end checks
-(auth, rate limiting, CRUD, search/sort/pagination, CSV export, dashboard
-stats, activity log, profile/password changes, role checks), then drops the
-database. MongoDB must be running.
+`student_manager_smoke` database on port 8099, runs 107 checks (auth, Google/GitHub
+OAuth callback flows, Phase 1 student profiles and validation, rate limiting,
+CRUD, search/sort/pagination, CSV export, dashboard stats, activity log,
+profile/password changes, role checks), then drops the database. MongoDB must
+be running.
 
 ### Browser end-to-end test (optional)
 
@@ -133,7 +154,10 @@ your real data is untouched). It clicks through the real UI: register/login,
 dashboard, student create/search/sort/edit/delete with confirmation dialog,
 activity log, profile update, dark mode persistence, CSV download, logout,
 auth-guard redirects, the SPA 404 page, and asserts zero console errors -
-27 checks in total. Start the API first:
+38 checks in total, including OAuth UI/error handling, student profile
+form/tabs, admin-only access control (a fresh registration is denied student
+records and only sees Profile until an administrator promotes it), the
+recent-student carousel, and real-record navigation. Start the API first:
 
 ```bash
 PORT=8124 MONGO_URI=mongodb://127.0.0.1:27017/student_manager_e2e \
@@ -151,14 +175,52 @@ JWT_SECRET=e2e node server.js
 | `BCRYPT_ROUNDS` | `10` | Password hashing cost (4-15) |
 | `AUTH_RATE_LIMIT_*` | see `.env.example` | Auth rate limiting (0 disables) |
 | `CLIENT_ORIGIN` | *(empty = same-origin)* | Allowed CORS origins |
+| `GOOGLE_CLIENT_ID/SECRET` | *(unset)* | Enable Google OAuth |
+| `GITHUB_CLIENT_ID/SECRET` | *(unset)* | Enable GitHub OAuth |
+| `OAUTH_API_BASE_URL` | local API origin in development | Used to form local callback URLs |
+| `OAUTH_CLIENT_URL` | `http://localhost:5173` in development | Frontend destination after OAuth |
 | `NODE_ENV` | `development` | Set to `production` on a real deploy |
 
 The server refuses to start with `NODE_ENV=production` when `JWT_SECRET` is
 missing, so tokens can never be signed with a guessable default.
 
+### Google and GitHub OAuth
+
+OAuth is optional. Create a Google OAuth client and/or a GitHub OAuth App,
+then copy its client ID and secret into `.env` (see `.env.example`). In local
+development, register these exact callback URLs with the providers:
+
+```text
+http://localhost:8000/auth/oauth/google/callback
+http://localhost:8000/auth/oauth/github/callback
+```
+
+The app only shows buttons for providers with credentials configured. Production
+must use HTTPS and explicit provider callback URLs, for example
+`GOOGLE_CALLBACK_URL=https://app.example.com/auth/oauth/google/callback` and
+`GITHUB_CALLBACK_URL=https://app.example.com/auth/oauth/github/callback`. Set
+`OAUTH_CLIENT_URL` when the SPA does not share the API origin. For sibling
+subdomains, also allow the SPA in `CLIENT_ORIGIN` and set
+`OAUTH_COOKIE_DOMAIN=.example.com`. The callback and frontend must remain
+same-site so the temporary HttpOnly OAuth cookies reach the one-time ticket
+exchange.
+
+Sign-in uses authorization code + PKCE, a SameSite=Lax state cookie, verified
+provider email, and a short-lived, browser-bound, one-use exchange ticket. A
+JWT is never placed in the redirect URL. OAuth-only accounts have no local
+password; they continue to sign in through their provider.
+
 ## Security notes
 
 - JWTs are HS256-signed and verified with the same configured secret.
+- Student records, dashboard analytics, activity log and CSV export are
+  administrator-only: routes re-read the user's role from the database on
+  every request, so a demoted account loses access immediately even with a
+  still-valid token (covered by tests). Unauthenticated requests get 401,
+  authenticated non-admins get 403.
+- The `role` claim is never read from the client: registration defaults to
+  `user`, profile updates cannot change it, and OAuth exchanges assign the
+  least-privilege role.
 - Registration strips unknown fields - self-assignment of `role: "admin"` is
   impossible (covered by a test).
 - Student updates are field-whitelisted (`_id`, timestamps, unknown fields
@@ -173,4 +235,4 @@ missing, so tokens can never be signed with a guessable default.
 
 See `git log` - the baseline commit is the original plain HTML/CSS/JS
 version; the MERN rewrite was built on top of it incrementally, keeping the
-35 original API checks green throughout (now 69).
+35 original API checks green throughout (now 107).

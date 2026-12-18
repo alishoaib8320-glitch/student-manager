@@ -1,0 +1,26 @@
+.oauth-options { margin-top: 21px; }
+.oauth-options__divider { display: flex; align-items: center; gap: 12px; color: var(--text-3); font: 8px var(--mono); letter-spacing: 0.13em; }
+.oauth-options__divider::before,
+.oauth-options__divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.oauth-options__buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 9px; margin-top: 13px; }
+.oauth-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 9px 13px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 1px;
+  font: 9px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: color 180ms ease, background 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+.oauth-button:hover:not(:disabled) { background: var(--surface-2); border-color: var(--text-2); transform: translateY(-1px); }
+.oauth-button:disabled { cursor: wait; opacity: 0.55; }
+.oauth-button__google { color: #4285f4; font: 700 17px Arial, sans-serif; letter-spacing: -0.08em; }
+.oauth-button > svg { width: 15px; height: 15px; }
+.profile-password-note { max-width: 660px; color: var(--text-2); font: 14px/1.8 Georgia, 'Times New Roman', serif; }

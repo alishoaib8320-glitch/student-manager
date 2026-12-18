@@ -13,17 +13,25 @@ export default function ActivityPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const load = useCallback(() => {
+  const load = useCallback((signal) => {
+    const abortSignal = signal instanceof AbortSignal ? signal : undefined;
     setLoading(true);
     setError(null);
-    listActivity({ page, limit })
+    listActivity({ page, limit }, { signal: abortSignal })
       .then((res) => setData(res))
-      .catch((err) => setError(err?.message || 'Could not load activity.'))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (err?.name === 'AbortError') return; // superseded by a newer request
+        setError(err?.message || 'Could not load activity.');
+      })
+      .finally(() => {
+        if (!abortSignal || !abortSignal.aborted) setLoading(false);
+      });
   }, [page, limit]);
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   const items = data?.items || [];

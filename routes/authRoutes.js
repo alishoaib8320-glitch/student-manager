@@ -7,8 +7,9 @@ const rateLimit = require("../middlewares/rateLimit");
 const { normalizeEmail } = require("../utils/validation");
 const config = require("../config");
 const authController = require("../controllers/authController");
+const oauthController = require("../controllers/oauthController");
 
-const { windowMs, loginMax, registerMax, passwordMax } = config.rateLimit;
+const { windowMs, loginMax, registerMax, passwordMax, oauthMax } = config.rateLimit;
 
 // Auth endpoints are the main brute-force target, so each has its own
 // budget. Login is limited per IP + email so one noisy account cannot lock
@@ -34,11 +35,24 @@ const passwordLimiter = rateLimit({
     message: "Too many password attempts. Please wait a few minutes and try again.",
 });
 
+const oauthLimiter = rateLimit({
+    windowMs,
+    max: oauthMax,
+    keyGenerator: (req) => `oauth|${req.ip}`,
+    message: "Too many OAuth attempts. Please wait a few minutes and try again.",
+});
+
 // REGISTER - create an account (never accepts a role from the client)
 router.post("/register", registerLimiter, authController.register);
 
 // LOGIN
 router.post("/login", loginLimiter, authController.login);
+
+// OAuth providers are optional and only advertised when credentials are set.
+router.get("/oauth/providers", oauthController.providers);
+router.get("/oauth/:provider", oauthLimiter, oauthController.start);
+router.get("/oauth/:provider/callback", oauthLimiter, oauthController.callback);
+router.post("/oauth/exchange", oauthLimiter, oauthController.exchange);
 
 // CURRENT USER - lets the client confirm its token is still valid
 router.get("/me", authMiddleware, authController.me);

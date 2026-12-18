@@ -50,6 +50,12 @@ app.use((req, res, next) => {
         return next();
     }
 
+    // OAuth is initiated and completed by top-level HTML navigations, so it
+    // must reach Express even though its browser Accept header includes HTML.
+    if (req.path === "/auth/oauth" || req.path.startsWith("/auth/oauth/")) {
+        return next();
+    }
+
     const accept = req.headers.accept || "";
 
     if (!accept.includes("text/html")) {

@@ -20,9 +20,12 @@ import Pagination from '../components/Pagination';
 import Badge from '../components/Badge';
 
 const COLUMNS = [
+  { key: 'studentId', label: 'Student ID', sortable: false },
   { key: 'name', label: 'Name', sortable: true },
+  { key: 'department', label: 'Department / course', sortable: false },
   { key: 'age', label: 'Age', sortable: true },
   { key: 'grade', label: 'Grade', sortable: false },
+  { key: 'status', label: 'Status', sortable: false },
   { key: 'createdAt', label: 'Added', sortable: true },
 ];
 
@@ -40,21 +43,11 @@ function TableSkeleton({ rows = 6 }) {
         <tbody>
           {Array.from({ length: rows }).map((_, i) => (
             <tr key={i}>
-              <td>
-                <span className="skeleton skeleton--line" style={{ width: '70%' }} />
-              </td>
-              <td>
-                <span className="skeleton skeleton--line" style={{ width: '40%' }} />
-              </td>
-              <td>
-                <span className="skeleton skeleton--line" style={{ width: '50%' }} />
-              </td>
-              <td>
-                <span className="skeleton skeleton--line" style={{ width: '60%' }} />
-              </td>
-              <td>
-                <span className="skeleton skeleton--line" style={{ width: '80%' }} />
-              </td>
+              {[38, 60, 72, 22, 38, 48, 56, 76].map((width, column) => (
+                <td key={column}>
+                  <span className="skeleton skeleton--line" style={{ width: `${width}%` }} />
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
@@ -100,7 +93,8 @@ export default function StudentsPage() {
     setPage(1);
   }, [debouncedSearch, grade, sortBy, order]);
 
-  const load = useCallback(() => {
+  const load = useCallback((signal) => {
+    const abortSignal = signal instanceof AbortSignal ? signal : undefined;
     setLoading(true);
     setError(null);
     listStudents({
@@ -110,14 +104,21 @@ export default function StudentsPage() {
       order,
       page,
       limit,
-    })
+    }, { signal: abortSignal })
       .then((res) => setData(res))
-      .catch((err) => setError(err?.message || 'Could not load students.'))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (err?.name === 'AbortError') return; // superseded by a newer request
+        setError(err?.message || 'Could not load students.');
+      })
+      .finally(() => {
+        if (!abortSignal || !abortSignal.aborted) setLoading(false);
+      });
   }, [debouncedSearch, grade, sortBy, order, page, limit]);
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   useEffect(() => {
@@ -216,8 +217,8 @@ export default function StudentsPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name…"
-              aria-label="Search students by name"
+              placeholder="Search name or student ID…"
+              aria-label="Search students by name or ID"
             />
           </div>
           <div className="toolbar__filter">
@@ -317,12 +318,17 @@ export default function StudentsPage() {
                       className="table__row"
                       onClick={() => navigate(`/students/${student._id}`)}
                     >
+                      <td><span className="table__student-id">{student.admissionInfo?.studentId || '—'}</span></td>
                       <td>
                         <span className="table__name">{student.name}</span>
                       </td>
+                      <td>{student.academicInfo?.department || student.academicInfo?.course || '—'}</td>
                       <td>{student.age}</td>
+                      <td><Badge tone="accent">Grade {student.grade}</Badge></td>
                       <td>
-                        <Badge tone="accent">Grade {student.grade}</Badge>
+                        <Badge tone={student.admissionInfo?.enrollmentStatus === 'active' ? 'success' : 'neutral'}>
+                          {student.admissionInfo?.enrollmentStatus?.replaceAll('_', ' ') || 'Not set'}
+                        </Badge>
                       </td>
                       <td className="table__muted">{formatDate(student.createdAt)}</td>
                       <td>

@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const Student = require("../models/Student");
 const activity = require("../services/activity");
 const { studentsToCsv } = require("../utils/csv");
@@ -31,6 +32,21 @@ function validationError(res, errors) {
     });
 }
 
+function duplicateStudentId(res) {
+    return res.status(409).json({
+        message: "That student ID is already in use.",
+        code: "DUPLICATE_STUDENT_ID",
+        errors: [{ field: "admissionInfo.studentId", message: "Choose a unique student ID." }],
+    });
+}
+
+function isDuplicateStudentId(err) {
+    return Boolean(
+        err && err.code === 11000 &&
+        (!err.keyPattern || err.keyPattern["admissionInfo.studentId"])
+    );
+}
+
 /**
  * Shared parsing for the list and CSV-export endpoints: search, grade
  * filter, sorting and pagination are validated and clamped here so both
@@ -55,7 +71,14 @@ function parseListQuery(query = {}) {
 
     const filter = {};
     if (search) {
-        filter.name = { $regex: escapeRegex(search), $options: "i" };
+        const pattern = { $regex: escapeRegex(search), $options: "i" };
+        filter.$or = [
+            { name: pattern },
+            { "admissionInfo.studentId": pattern },
+            { "admissionInfo.rollNumber": pattern },
+            { "admissionInfo.registrationNumber": pattern },
+            { "personalInfo.email": pattern },
+        ];
     }
     if (grade) {
         filter.grade = grade;
@@ -138,7 +161,22 @@ async function createStudent(req, res, next) {
             return validationError(res, errors);
         }
 
-        const student = await Student.create(data);
+        data.admissionInfo = data.admissionInfo || {};
+        if (!data.admissionInfo.studentId) {
+            const year = new Date().getUTCFullYear();
+            data.admissionInfo.studentId = `STU-${year}-${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
+        }
+        if (!data.admissionInfo.enrollmentStatus) {
+            data.admissionInfo.enrollmentStatus = "active";
+        }
+
+        let student;
+        try {
+            student = await Student.create(data);
+        } catch (err) {
+            if (isDuplicateStudentId(err)) return duplicateStudentId(res);
+            throw err;
+        }
 
         await activity.record({
             req,
@@ -180,16 +218,40 @@ async function updateStudent(req, res, next) {
             return invalidId(res);
         }
 
-        const { errors, data } = validateStudent(req.body, { partial: true });
+        const { errors, data, unset = [] } = validateStudent(req.body, { partial: true });
 
         if (errors.length > 0) {
             return validationError(res, errors);
         }
 
-        const student = await Student.findByIdAndUpdate(req.params.id, data, {
-            returnDocument: "after",
-            runValidators: true,
-        });
+        const set = {};
+        for (const [field, value] of Object.entries(data)) {
+            const isPlainObject = value && Object.getPrototypeOf(value) === Object.prototype;
+            if (isPlainObject) {
+                for (const [nestedField, nestedValue] of Object.entries(value)) {
+                    set[`${field}.${nestedField}`] = nestedValue;
+                }
+            } else {
+                set[field] = value;
+            }
+        }
+
+        const update = {};
+        if (Object.keys(set).length > 0) update.$set = set;
+        if (unset.length > 0) {
+            update.$unset = Object.fromEntries(unset.map((path) => [path, 1]));
+        }
+
+        let student;
+        try {
+            student = await Student.findByIdAndUpdate(req.params.id, update, {
+                returnDocument: "after",
+                runValidators: true,
+            });
+        } catch (err) {
+            if (isDuplicateStudentId(err)) return duplicateStudentId(res);
+            throw err;
+        }
 
         if (!student) {
             return notFound(res);

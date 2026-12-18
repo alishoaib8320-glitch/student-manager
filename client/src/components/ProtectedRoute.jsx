@@ -25,7 +25,7 @@ export default function ProtectedRoute({ requireAdmin = false }) {
   }
 
   if (requireAdmin && user.role !== 'admin') {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/access-denied" replace state={{ from: location }} />;
   }
 
   return <Outlet />;

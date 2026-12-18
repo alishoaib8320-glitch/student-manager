@@ -17,6 +17,7 @@ import ActivityFeed from '../components/ActivityFeed';
 import Badge from '../components/Badge';
 import EmptyState from '../components/EmptyState';
 import ErrorState from '../components/ErrorState';
+import StudentFeature from '../components/StudentFeature';
 
 function currentMonthKey() {
   const now = new Date();
@@ -109,24 +110,15 @@ export default function DashboardPage() {
       : 0;
 
   return (
-    <div className="page">
+    <div className="page page--dashboard">
+      <StudentFeature students={recentStudents} total={totals.students ?? recentStudents.length} />
+
       <section className="stat-grid" aria-label="Key statistics">
         <StatCard icon={Users} label="Total students" value={totals.students ?? 0} accent="accent" />
         <StatCard icon={Ruler} label="Average age" value={avgAge} accent="blue" />
         <StatCard icon={GraduationCap} label="Distinct grades" value={totals.grades ?? 0} accent="green" />
         <StatCard icon={CalendarPlus} label="Added this month" value={addedThisMonth} accent="amber" />
       </section>
-
-      <div className="quick-actions">
-        <Link to="/students/new" className="btn btn--primary">
-          <Plus size={15} aria-hidden="true" />
-          Add Student
-        </Link>
-        <Link to="/students" className="btn btn--secondary">
-          View Students
-          <ArrowRight size={15} aria-hidden="true" />
-        </Link>
-      </div>
 
       <section className="dashboard__grid">
         <div className="card">

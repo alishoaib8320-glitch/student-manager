@@ -20,11 +20,17 @@ const dummyHash = bcrypt
     .catch(() => null);
 
 function toPublicUser(user) {
+    const authProviders = Array.isArray(user.authProviders) && user.authProviders.length
+        ? user.authProviders
+        : ["password"];
+
     return {
         id: user._id.toString(),
         name: user.name,
         email: user.email,
         role: user.role || "user",
+        authProviders,
+        hasPassword: authProviders.includes("password"),
         createdAt: user.createdAt,
     };
 }
@@ -122,7 +128,9 @@ async function login(req, res, next) {
         // password is select:false in the schema, so ask for it explicitly.
         const user = await User.findOne({ email }).select("+password");
 
-        if (!user) {
+        if (!user || !user.password) {
+            // OAuth-only accounts deliberately have no local password. Use
+            // the same dummy hash as unknown emails to avoid account probing.
             const hash = await dummyHash;
 
             if (hash) {
@@ -270,6 +278,13 @@ async function changePassword(req, res, next) {
             });
         }
 
+        if (!user.password) {
+            return res.status(409).json({
+                message: "This account uses Google or GitHub sign-in and has no password to change.",
+                code: "PASSWORD_NOT_SET",
+            });
+        }
+
         const isMatch = await bcrypt.compare(values.currentPassword, user.password);
 
         if (!isMatch) {
@@ -325,4 +340,6 @@ module.exports = {
     updateProfile,
     changePassword,
     listUsers,
+    signToken,
+    toPublicUser,
 };

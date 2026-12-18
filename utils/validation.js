@@ -13,6 +13,7 @@ const MIN_PASSWORD_LENGTH = 8;
 // bcrypt only hashes the first 72 bytes of a password; longer input would
 // silently be truncated, so reject it instead of accepting something weaker.
 const MAX_PASSWORD_BYTES = 72;
+const { ENROLLMENT_STATUSES } = require("../constants/student");
 
 function isValidObjectId(id) {
     return typeof id === "string" && OBJECT_ID_PATTERN.test(id);
@@ -26,17 +27,144 @@ function escapeRegex(value) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const STUDENT_PROFILE_RULES = {
+    personalInfo: {
+        profilePhotoUrl: { kind: "httpsUrl", max: 2048 },
+        dateOfBirth: { kind: "date", notFuture: true },
+        gender: { max: 40 },
+        bloodGroup: { max: 12 },
+        email: { kind: "email", max: 254 },
+        phone: { kind: "phone", max: 25 },
+        address: { max: 240 },
+        city: { max: 100 },
+        state: { max: 100 },
+        postalCode: { kind: "postalCode", max: 24 },
+    },
+    guardianInfo: {
+        name: { min: 2, max: 80 },
+        relationship: { max: 50 },
+        phone: { kind: "phone", max: 25 },
+        email: { kind: "email", max: 254 },
+        occupation: { max: 100 },
+    },
+    admissionInfo: {
+        studentId: { min: 3, max: 48, uppercase: true },
+        rollNumber: { max: 48, uppercase: true },
+        registrationNumber: { max: 64, uppercase: true },
+        admissionDate: { kind: "date" },
+        admissionType: { max: 60 },
+        enrollmentStatus: { kind: "enrollmentStatus" },
+    },
+    academicInfo: {
+        department: { max: 120 },
+        degree: { max: 120 },
+        course: { max: 120 },
+        specialization: { max: 120 },
+        admissionBatch: { max: 40 },
+        academicYear: { max: 40 },
+        yearOfStudy: { kind: "yearOfStudy" },
+        currentSemester: { max: 60 },
+        section: { max: 40 },
+        advisor: { max: 120 },
+    },
+};
+
+function optionalValue(value, path, rule, { partial, errors, unset }) {
+    if (value === undefined) return undefined;
+    if (value === null) {
+        if (partial) unset.push(path);
+        return undefined;
+    }
+
+    if (rule.kind === "date") {
+        if (typeof value !== "string" || !value.trim()) {
+            if ((value === "" || (typeof value === "string" && !value.trim())) && partial) unset.push(path);
+            else if (typeof value !== "string") errors.push({ field: path, message: "Enter a valid date." });
+            return undefined;
+        }
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) {
+            errors.push({ field: path, message: "Enter a valid date." });
+            return undefined;
+        }
+        if (rule.notFuture && date > new Date()) {
+            errors.push({ field: path, message: "Date of birth cannot be in the future." });
+            return undefined;
+        }
+        return date;
+    }
+
+    if (rule.kind === "yearOfStudy") {
+        if (typeof value === "string" && !value.trim()) {
+            if (partial) unset.push(path);
+            return undefined;
+        }
+        const year = typeof value === "string" ? Number(value) : value;
+        if (typeof year !== "number" || !Number.isInteger(year) || year < 1 || year > 12) {
+            errors.push({ field: path, message: "Year of study must be a whole number from 1 to 12." });
+            return undefined;
+        }
+        return year;
+    }
+
+    if (typeof value !== "string") {
+        errors.push({ field: path, message: "Enter a valid text value." });
+        return undefined;
+    }
+
+    let normalized = value.trim();
+    if (!normalized) {
+        if (partial) unset.push(path);
+        return undefined;
+    }
+    if (rule.uppercase) normalized = normalized.toUpperCase();
+
+    const min = rule.min || 1;
+    const max = rule.max || 254;
+    if (normalized.length < min || normalized.length > max) {
+        errors.push({ field: path, message: `Must be between ${min} and ${max} characters.` });
+        return undefined;
+    }
+
+    if (rule.kind === "email") {
+        normalized = normalizeEmail(normalized);
+        if (!EMAIL_PATTERN.test(normalized) || normalized.length > max) {
+            errors.push({ field: path, message: "Enter a valid email address." });
+            return undefined;
+        }
+    } else if (rule.kind === "phone") {
+        const digits = normalized.replace(/\D/g, "");
+        if (!/^[+0-9().\s-]+$/.test(normalized) || digits.length < 7 || digits.length > 18) {
+            errors.push({ field: path, message: "Enter a valid phone number." });
+            return undefined;
+        }
+    } else if (rule.kind === "postalCode" && !/^[A-Za-z0-9][A-Za-z0-9 -]*$/.test(normalized)) {
+        errors.push({ field: path, message: "Enter a valid postal code." });
+        return undefined;
+    } else if (rule.kind === "httpsUrl") {
+        try {
+            const parsed = new URL(normalized);
+            if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
+                throw new Error("unsupported URL");
+            }
+        } catch {
+            errors.push({ field: path, message: "Profile photo URL must be a secure HTTPS URL." });
+            return undefined;
+        }
+    } else if (rule.kind === "enrollmentStatus" && !ENROLLMENT_STATUSES.includes(normalized)) {
+        errors.push({ field: path, message: "Choose a valid enrollment status." });
+        return undefined;
+    }
+
+    return normalized;
+}
+
 function validateStudent(body, { partial = false } = {}) {
     const errors = [];
     const data = {};
-    const source = body && typeof body === "object" ? body : {};
-
+    const unset = [];
+    const source = body && typeof body === "object" && !Array.isArray(body) ? body : {};
     const has = (field) => Object.prototype.hasOwnProperty.call(source, field);
-    const provided = ["name", "age", "grade"].filter(has);
-
-    if (partial && provided.length === 0) {
-        errors.push({ field: "body", message: "Provide at least one of: name, age, grade." });
-    }
 
     if (has("name")) {
         const name = typeof source.name === "string" ? source.name.trim() : "";
@@ -73,7 +201,36 @@ function validateStudent(body, { partial = false } = {}) {
         errors.push({ field: "grade", message: "Grade is required." });
     }
 
-    return { errors, data };
+    for (const [section, rules] of Object.entries(STUDENT_PROFILE_RULES)) {
+        if (!has(section)) continue;
+        const sectionValue = source[section];
+        if (sectionValue === null) {
+            if (partial) unset.push(section);
+            continue;
+        }
+        if (!sectionValue || typeof sectionValue !== "object" || Array.isArray(sectionValue)) {
+            errors.push({ field: section, message: "Enter a valid profile section." });
+            continue;
+        }
+
+        const normalizedSection = {};
+        for (const [field, rule] of Object.entries(rules)) {
+            if (!Object.prototype.hasOwnProperty.call(sectionValue, field)) continue;
+            const value = optionalValue(sectionValue[field], `${section}.${field}`, rule, {
+                partial,
+                errors,
+                unset,
+            });
+            if (value !== undefined) normalizedSection[field] = value;
+        }
+        if (Object.keys(normalizedSection).length > 0) data[section] = normalizedSection;
+    }
+
+    if (partial && Object.keys(data).length === 0 && unset.length === 0 && errors.length === 0) {
+        errors.push({ field: "body", message: "Provide at least one student field to update." });
+    }
+
+    return { errors, data, unset: [...new Set(unset)] };
 }
 
 function validateRegistration(body) {

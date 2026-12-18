@@ -46,6 +46,12 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
 
+  const completeOAuth = useCallback(async (ticket) => {
+    const data = await api.exchangeOAuthTicket(ticket);
+    setUser(data.user);
+    return data;
+  }, []);
+
   const logout = useCallback(() => {
     api.clearSession();
     setUser(null);
@@ -67,10 +73,11 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user && api.getToken()),
       login,
       register,
+      completeOAuth,
       logout,
       updateProfile,
     }),
-    [user, status, login, register, logout, updateProfile]
+    [user, status, login, register, completeOAuth, logout, updateProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

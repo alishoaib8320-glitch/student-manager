@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { GraduationCap, LockKeyhole, Mail, UserRound } from 'lucide-react';
+import { Github, LockKeyhole, Mail, UserRound } from 'lucide-react';
+import { getOAuthProviders } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import FormField from '../components/FormField';
@@ -29,25 +30,79 @@ const REASON_MESSAGES = {
   'login-required': 'You need to sign in to access that page.',
 };
 
+const OAUTH_ERROR_MESSAGES = {
+  cancelled: 'Sign-in was cancelled. You can try again whenever you are ready.',
+  invalid_state: 'That sign-in link has expired. Please start again.',
+  email_unverified: 'The provider did not return a verified email address.',
+  account_conflict: 'That provider account is already linked to another account.',
+  not_configured: 'That sign-in provider is not configured yet.',
+  provider_error: 'The provider could not complete sign-in. Please try again.',
+  provider_unavailable: 'The provider is temporarily unavailable. Please try again.',
+};
+
 export default function LoginPage() {
-  const { login, register, isAuthenticated, status } = useAuth();
+  const { login, register, completeOAuth, isAuthenticated, status } = useAuth();
   const { pushToast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const reason = searchParams.get('reason');
+  const oauthError = searchParams.get('oauth_error');
+  const oauthTicket = new URLSearchParams(window.location.hash.slice(1)).get('oauth_ticket');
 
   const [mode, setMode] = useState('login');
   const [values, setValues] = useState({ name: '', email: '', password: '' });
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [oauthProviders, setOauthProviders] = useState({ google: false, github: false });
+  const [oauthReady, setOauthReady] = useState(false);
+  const oauthExchangeStarted = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    getOAuthProviders()
+      .then((data) => {
+        if (active && data?.providers) {
+          setOauthProviders({
+            google: data.providers.google === true,
+            github: data.providers.github === true,
+          });
+        }
+      })
+      .catch(() => {
+        // Password sign-in remains available when the API/OAuth config is offline.
+      })
+      .finally(() => {
+        if (active) setOauthReady(true);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!oauthTicket || oauthExchangeStarted.current) return undefined;
+    oauthExchangeStarted.current = true;
+    // The ticket is short-lived and one-use; remove it from browser history
+    // before exchanging it, and never put a JWT in the redirect URL.
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    setBusy(true);
+    completeOAuth(oauthTicket)
+      .then((data) => {
+        pushToast(data?.message || 'You are signed in.', 'success');
+        navigate('/', { replace: true });
+      })
+      .catch((err) => {
+        setFormError(err?.message || 'OAuth sign-in could not be completed.');
+      })
+      .finally(() => setBusy(false));
+    return undefined;
+  }, [oauthTicket, completeOAuth, navigate, pushToast]);
 
   useEffect(() => {
     setFormError(null);
     setErrors({});
   }, [mode]);
 
-  if (isAuthenticated && status === 'ready') {
+  if (isAuthenticated && status === 'ready' && !oauthTicket) {
     return <Navigate to="/" replace />;
   }
 
@@ -61,6 +116,13 @@ export default function LoginPage() {
   const switchMode = (next) => {
     if (busy) return;
     setMode(next);
+  };
+
+  const beginOAuth = (provider) => {
+    if (busy) return;
+    setFormError(null);
+    setBusy(true);
+    window.location.assign(`/auth/oauth/${provider}`);
   };
 
   const handleSubmit = async (event) => {
@@ -96,16 +158,20 @@ export default function LoginPage() {
 
   return (
     <div className="auth-page">
-      <div className="auth-card">
-        <div className="auth-card__brand">
-          <span className="auth-card__mark" aria-hidden="true">
-            <GraduationCap size={22} />
-          </span>
-          <div>
-            <h1 className="auth-card__title">Student Manager</h1>
-            <p className="auth-card__subtitle">Manage students, grades and activity in one place.</p>
+      <div className="auth-shell">
+        <header className="auth-wordmark">
+          <span>StudentHub</span>
+          <span>COLLEGE INFORMATION SYSTEM</span>
+        </header>
+
+        <div className="auth-card" data-oauth-ready={oauthReady ? 'true' : 'false'}>
+          <div className="auth-card__brand">
+            <div>
+              <p className="auth-card__eyebrow">ACCOUNT ACCESS</p>
+              <h2 className="auth-card__title">{mode === 'login' ? 'Welcome back.' : 'Make it yours.'}</h2>
+              <p className="auth-card__subtitle">{mode === 'login' ? 'Sign in to your classroom.' : 'Create your private workspace.'}</p>
+            </div>
           </div>
-        </div>
 
         <div className="auth-tabs" role="tablist" aria-label="Authentication">
           <button
@@ -131,6 +197,11 @@ export default function LoginPage() {
         {reason && REASON_MESSAGES[reason] ? (
           <div className="auth-banner auth-banner--warning" role="alert">
             {REASON_MESSAGES[reason]}
+          </div>
+        ) : null}
+        {oauthError && OAUTH_ERROR_MESSAGES[oauthError] ? (
+          <div className="auth-banner auth-banner--warning" role="alert">
+            {OAUTH_ERROR_MESSAGES[oauthError]}
           </div>
         ) : null}
         {formError ? (
@@ -214,6 +285,26 @@ export default function LoginPage() {
           </button>
         </form>
 
+        {oauthProviders.google || oauthProviders.github ? (
+          <div className="oauth-options">
+            <div className="oauth-options__divider"><span>OR CONTINUE WITH</span></div>
+            <div className="oauth-options__buttons">
+              {oauthProviders.google ? (
+                <button type="button" className="oauth-button" onClick={() => beginOAuth('google')} disabled={busy}>
+                  <span className="oauth-button__google" aria-hidden="true">G</span>
+                  Google
+                </button>
+              ) : null}
+              {oauthProviders.github ? (
+                <button type="button" className="oauth-button" onClick={() => beginOAuth('github')} disabled={busy}>
+                  <Github size={16} aria-hidden="true" />
+                  GitHub
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
         <p className="auth-card__footer">
           {mode === 'login' ? 'New here? ' : 'Already have an account? '}
           <button
@@ -225,6 +316,8 @@ export default function LoginPage() {
             {mode === 'login' ? 'Create an account' : 'Sign in'}
           </button>
         </p>
+        </div>
+        <p className="auth-page__note">Access to student records is restricted to authorized administrators.</p>
       </div>
     </div>
   );

@@ -47,7 +47,7 @@ function toError(status, payload, fallbackMessage) {
  * @throws {{status: number, message: string, errors?: Array, code?: string}}
  */
 export async function request(path, options = {}) {
-  const { method = 'GET', body, auth = true, query, raw = false } = options;
+  const { method = 'GET', body, auth = true, query, raw = false, signal } = options;
 
   let url = path;
   if (query) {
@@ -74,8 +74,10 @@ export async function request(path, options = {}) {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     });
-  } catch {
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err; // caller cancelled on purpose
     throw toError(0, {}, 'Network error. Check your connection and try again.');
   }
 
@@ -129,6 +131,7 @@ export async function request(path, options = {}) {
 
 function withMessage(promise, fallback) {
   return promise.catch((err) => {
+    if (err && err.name === 'AbortError') return Promise.reject(err); // keep cancellation intact
     if (err && typeof err.message === 'string' && err.message) return Promise.reject(err);
     return Promise.reject({ ...err, message: err.message || fallback });
   });
@@ -146,6 +149,20 @@ export async function register(name, email, password) {
   const data = await request('/auth/register', {
     method: 'POST',
     body: { name, email, password },
+    auth: false,
+  });
+  if (data && data.token && data.user) setSession(data.token, data.user);
+  return data;
+}
+
+export function getOAuthProviders() {
+  return request('/auth/oauth/providers', { auth: false });
+}
+
+export async function exchangeOAuthTicket(ticket) {
+  const data = await request('/auth/oauth/exchange', {
+    method: 'POST',
+    body: { ticket },
     auth: false,
   });
   if (data && data.token && data.user) setSession(data.token, data.user);
@@ -176,8 +193,8 @@ export async function listUsers() {
 
 // ---------- Students ----------
 
-export function listStudents(params = {}) {
-  return withMessage(request('/students', { query: params }), 'Could not load students.');
+export function listStudents(params = {}, { signal } = {}) {
+  return withMessage(request('/students', { query: params, signal }), 'Could not load students.');
 }
 
 export function getStudent(id) {

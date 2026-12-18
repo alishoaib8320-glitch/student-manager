@@ -2,10 +2,12 @@ const express = require("express");
 const router = express.Router();
 
 const authMiddleware = require("../middlewares/authmiddleware");
+const requireRole = require("../middlewares/requireRole");
 const studentController = require("../controllers/studentController");
 
-// Every student route needs a valid JWT.
-router.use(authMiddleware);
+// Student records contain private personal, guardian, and academic data.
+// Enforce administrator access once for every route, including CSV export.
+router.use(authMiddleware, requireRole("admin"));
 
 // NOTE: /export and /grades are registered before /:id so they are not
 // swallowed by the parameterised route.

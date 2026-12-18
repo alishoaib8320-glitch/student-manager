@@ -9,7 +9,8 @@
     "dev:all": "node scripts/dev-all.js",
     "dev:client": "npm --prefix client run dev",
     "build": "npm --prefix client run build",
-    "test": "node scripts/smoke-test.js"
+    "test": "node scripts/smoke-test.js",
+    "migrate:student-profiles": "node scripts/migrate-student-profiles.js"
   },
   "keywords": [],
   "author": "",

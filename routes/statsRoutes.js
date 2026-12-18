@@ -2,9 +2,10 @@ const express = require("express");
 const router = express.Router();
 
 const authMiddleware = require("../middlewares/authmiddleware");
+const requireRole = require("../middlewares/requireRole");
 const statsController = require("../controllers/statsController");
 
-// Aggregated dashboard statistics (real data, computed in MongoDB).
-router.get("/dashboard", authMiddleware, statsController.dashboard);
+// Dashboard aggregates include student-derived information.
+router.get("/dashboard", authMiddleware, requireRole("admin"), statsController.dashboard);
 
 module.exports = router;

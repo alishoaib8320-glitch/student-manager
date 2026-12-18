@@ -199,11 +199,23 @@ export default function ProfilePage() {
       <section className="card">
         <header className="card__header">
           <div>
-            <h2 className="card__title">Change password</h2>
-            <p className="card__subtitle">Use a strong password you don’t reuse elsewhere.</p>
+            <h2 className="card__title">Password sign-in</h2>
+            <p className="card__subtitle">Manage the password used to access your account.</p>
           </div>
         </header>
-        <div className="card__body">
+        {user?.hasPassword === false ? (
+          <div className="card__body">
+            <p className="profile-password-note">
+              This account signs in with{' '}
+              {user.authProviders
+                ?.filter((provider) => provider !== 'password')
+                .map((provider) => provider === 'google' ? 'Google' : 'GitHub')
+                .join(' and ') || 'a connected provider'}.
+              {' '}Password changes are managed by that provider.
+            </p>
+          </div>
+        ) : (
+          <div className="card__body">
           <form className="stack-form" onSubmit={submitPassword} noValidate>
             <FormField
               label="Current password"
@@ -272,7 +284,8 @@ export default function ProfilePage() {
               </button>
             </div>
           </form>
-        </div>
+          </div>
+        )}
       </section>
     </div>
   );

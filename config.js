@@ -45,10 +45,29 @@ const clientOrigins = (process.env.CLIENT_ORIGIN || "")
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
+const port = Number(process.env.PORT) || 8000;
+const oauthApiBaseUrl = (process.env.OAUTH_API_BASE_URL || (!isProduction ? `http://localhost:${port}` : ""))
+    .replace(/\/+$/, "");
+const oauthClientUrl = (process.env.OAUTH_CLIENT_URL || (!isProduction ? "http://localhost:5173" : ""))
+    .replace(/\/+$/, "");
+
+function oauthProvider(prefix, provider) {
+    const clientId = process.env[`${prefix}_CLIENT_ID`] || "";
+    const clientSecret = process.env[`${prefix}_CLIENT_SECRET`] || "";
+    const callbackUrl = process.env[`${prefix}_CALLBACK_URL`] ||
+        (oauthApiBaseUrl ? `${oauthApiBaseUrl}/auth/oauth/${provider}/callback` : "");
+
+    return {
+        clientId,
+        clientSecret,
+        callbackUrl,
+        enabled: Boolean(clientId && clientSecret && callbackUrl),
+    };
+}
 
 module.exports = {
     isProduction,
-    port: Number(process.env.PORT) || 8000,
+    port,
     mongoUri: process.env.MONGO_URI || "mongodb://127.0.0.1:27017/mydatabase",
     jwt: {
         secret: jwtSecret,
@@ -61,6 +80,17 @@ module.exports = {
         loginMax: Number(process.env.AUTH_RATE_LIMIT_LOGIN_MAX ?? 10),
         registerMax: Number(process.env.AUTH_RATE_LIMIT_REGISTER_MAX ?? 15),
         passwordMax: Number(process.env.AUTH_RATE_LIMIT_PASSWORD_MAX ?? 5),
+        oauthMax: Number(process.env.AUTH_RATE_LIMIT_OAUTH_MAX ?? 30),
     },
     clientOrigins,
+    oauth: {
+        clientUrl: oauthClientUrl,
+        cookieDomain: process.env.OAUTH_COOKIE_DOMAIN || "",
+        stateTtlMs: 10 * 60 * 1000,
+        ticketTtlMs: 2 * 60 * 1000,
+        providers: {
+            google: oauthProvider("GOOGLE", "google"),
+            github: oauthProvider("GITHUB", "github"),
+        },
+    },
 };

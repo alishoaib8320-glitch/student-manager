@@ -111,9 +111,18 @@ export default function StudentFormPage() {
           <StudentForm
             initialValues={
               student
-                ? { name: student.name, age: student.age, grade: student.grade }
-                : { name: '', age: '', grade: '' }
+                ? {
+                    name: student.name,
+                    age: student.age,
+                    grade: student.grade,
+                    personalInfo: student.personalInfo || {},
+                    guardianInfo: student.guardianInfo || {},
+                    admissionInfo: student.admissionInfo || {},
+                    academicInfo: student.academicInfo || {},
+                  }
+                : { name: '', age: '', grade: '', admissionInfo: { enrollmentStatus: 'active' } }
             }
+            key={mode === 'edit' ? student?._id : 'new-student'}
             submitting={submitting}
             serverErrors={serverErrors}
             submitLabel={mode === 'edit' ? 'Save changes' : 'Add student'}

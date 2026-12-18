@@ -2,6 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './styles/global.css';
+import './styles/fonts.css';
+import './styles/student-feature.css';
+import './styles/theme.css';
+import './styles/oauth.css';
+import './styles/student-profiles.css';
 
 // Apply persisted theme before first paint to avoid a flash of the wrong theme.
 try {

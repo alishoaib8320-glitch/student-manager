@@ -26,6 +26,10 @@ export default function Layout() {
         <main className="app-content" id="main-content">
           <Outlet />
         </main>
+        <footer className="app-footer">
+          <span>StudentHub</span>
+          <span>College information system</span>
+        </footer>
       </div>
     </div>
   );

@@ -220,12 +220,25 @@ function makeHelpers(session) {
 
 // --- Test steps ---------------------------------------------------------
 
-async function resetE2eDatabase() {
+async function connectToE2eDatabase(callback) {
     const mongoose = require("mongoose");
     await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 5000 });
-    await mongoose.connection.dropDatabase();
-    await mongoose.disconnect();
+    try {
+        return await callback(mongoose.connection.db);
+    } finally {
+        await mongoose.disconnect();
+    }
+}
+
+async function resetE2eDatabase() {
+    await connectToE2eDatabase((db) => db.dropDatabase());
     console.log(`Fresh e2e database: ${MONGO_URI}\n`);
+}
+
+async function promoteE2eAdmin(email) {
+    return connectToE2eDatabase((db) =>
+        db.collection("users").updateOne({ email }, { $set: { role: "admin" } })
+    );
 }
 
 async function run() {
@@ -302,7 +315,8 @@ async function run() {
             if (method === "Log.entryAdded" && params.entry && params.entry.level === "error") {
                 const url = params.entry.url || "";
                 const entryText = params.entry.text || "";
-                if (!url.includes("favicon") && !entryText.includes("favicon")) {
+                const expectedExpiredTicket = url.includes("/auth/oauth/exchange");
+                if (!url.includes("favicon") && !entryText.includes("favicon") && !expectedExpiredTicket) {
                     pageErrors.push(`log: ${entryText} (${url})`);
                 }
             }
@@ -323,21 +337,48 @@ async function run() {
         // 1. Login page renders -------------------------------------------
         await step("login page renders", async () => {
             await h.waitFor(`document.querySelector("#auth-email") !== null`);
+            await h.waitFor(`document.querySelector(".auth-card")?.dataset.oauthReady === "true"`);
             check("login page renders", true);
+            const configured = await h.evaluate(
+                `fetch("/auth/oauth/providers").then((r) => r.json()).then((data) => data.providers)`
+            );
+            const rendered = await h.evaluate(`({
+                google: Boolean(document.querySelector('.oauth-button__google')),
+                github: [...document.querySelectorAll('.oauth-button')].some((button) => button.textContent.includes('GitHub'))
+            })`);
+            check(
+                "login only renders OAuth buttons for configured providers",
+                rendered.google === configured.google && rendered.github === configured.github,
+                JSON.stringify({ configured, rendered })
+            );
         });
 
-        // 2. Register a new account ---------------------------------------
-        await step("register creates a session and lands on the dashboard", async () => {
+        // 2. Registration stays non-admin; test fixture promotion is direct DB setup.
+        await step("non-admin registration is denied student data", async () => {
             await h.clickByText("Create account", '[role="tab"]');
             await h.waitFor(`document.querySelector("#auth-name") !== null`);
             await h.setNativeValue("#auth-name", "E2E Tester");
             await h.setNativeValue("#auth-email", email);
             await h.setNativeValue("#auth-password", password);
             await h.click(".auth-card .btn--block");
-            await h.waitFor(
-                `location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`
+            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
+            check("new registration does not grant student-record access", true);
+            const links = await h.evaluate(
+                `[...document.querySelectorAll(".topbar__nav .topbar__link")].map((link) => link.textContent.trim())`
             );
-            check("register creates a session and lands on the dashboard", true);
+            check("non-admin navigation only exposes Profile", JSON.stringify(links) === JSON.stringify(["Profile"]), JSON.stringify(links));
+
+            const result = await promoteE2eAdmin(email);
+            if (result.matchedCount !== 1) throw new Error("could not promote the isolated E2E account");
+            await h.click('button[aria-label="Account menu"]');
+            await h.waitFor(`document.querySelector(".user-menu") !== null`);
+            await h.clickByText("Log out", ".user-menu button");
+            await h.waitFor(`location.pathname === "/login"`);
+            await h.setNativeValue("#auth-email", email);
+            await h.setNativeValue("#auth-password", password);
+            await h.click(".auth-card .btn--block");
+            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`);
+            check("authorized admin can enter the student dashboard", true);
         });
 
         await step("dashboard shows real zeros with an empty state", async () => {
@@ -351,17 +392,24 @@ async function run() {
                 JSON.stringify(cardValues)
             );
             check("dashboard shows an empty state with zero students", true);
+            check(
+                "empty dashboard shows a clean empty state instead of sample students",
+                await h.evaluate(
+                    `document.querySelector(".student-feature__empty") !== null &&
+                     document.querySelector(".student-feature__student") === null`
+                )
+            );
         });
 
         await step("sidebar nav", async () => {
             const navCount = await h.evaluate(
                 `document.querySelectorAll("a.sidebar__link").length`
             );
-            check("sidebar renders four nav links for a normal user", navCount === 4, `got ${navCount}`);
+            check("admin sees the five authorized mobile navigation links", navCount === 5, `got ${navCount}`);
         });
 
         // 3. Create two students via the UI --------------------------------
-        const createStudent = async (name, age, grade) => {
+        const createStudent = async (name, age, grade, extraFields = {}) => {
             await h.evaluate(`document.querySelector('a[href="/students"]').click()`);
             await h.waitFor(`location.pathname === "/students"`);
             await h.waitFor(`document.querySelector('a[href="/students/new"]') !== null`);
@@ -370,6 +418,9 @@ async function run() {
             await h.setNativeValue("#student-name", name);
             await h.setNativeValue("#student-age", age);
             await h.setNativeValue("#student-grade", grade);
+            for (const [selector, value] of Object.entries(extraFields)) {
+                await h.setNativeValue(selector, value);
+            }
             await h.clickByText("Add student", "button[type=submit]");
             await h.waitFor(
                 `location.pathname === "/students" && document.body.textContent.includes(${JSON.stringify(name)})`
@@ -389,11 +440,68 @@ async function run() {
         });
 
         await step("create student (E2E Student Two)", async () => {
-            await createStudent("E2E Student Two", "17", "11");
+            await createStudent("E2E Student Two", "17", "11", {
+                "#student-personalInfo-email": "student-two@example.edu",
+                "#student-personalInfo-phone": "+1 555 010 2222",
+                "#student-guardianInfo-name": "Guardian Two",
+                "#student-admissionInfo-studentId": "COL-E2E-002",
+                "#student-academicInfo-department": "School of Design",
+                "#student-academicInfo-course": "Product Design",
+                "#student-academicInfo-yearOfStudy": "2",
+            });
             check("create student (E2E Student Two) through the form", true);
         });
 
-        // 4. Table structure ------------------------------------------------
+        await step("student profile tabs show saved Phase 1 information", async () => {
+            const viewClicked = await h.click('button[aria-label="View E2E Student Two"]');
+            if (!viewClicked) {
+                const labels = await h.evaluate(`[...document.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"))`);
+                throw new Error(`Student view action not found: ${JSON.stringify(labels)}`);
+            }
+            await h.waitFor(`location.pathname.startsWith("/students/") && document.querySelector(".student-profile-tabs") !== null`);
+            const tabs = await h.evaluate(
+                `[...document.querySelectorAll(".student-profile-tabs__tab")].map((tab) => tab.textContent.trim())`
+            );
+            check(
+                "profile exposes the implemented overview, personal, guardian, admission, and academic tabs",
+                JSON.stringify(tabs) === JSON.stringify(["Overview", "Personal", "Guardian", "Admission", "Academic"]),
+                JSON.stringify(tabs)
+            );
+            await h.clickByText("Personal", ".student-profile-tabs__tab");
+            await h.waitFor(`document.querySelector("#student-profile-panel").textContent.includes("student-two@example.edu")`);
+            await h.clickByText("Guardian", ".student-profile-tabs__tab");
+            await h.waitFor(`document.querySelector("#student-profile-panel").textContent.includes("Guardian Two")`);
+            await h.clickByText("Admission", ".student-profile-tabs__tab");
+            await h.waitFor(`document.querySelector("#student-profile-panel").textContent.includes("COL-E2E-002")`);
+            await h.clickByText("Academic", ".student-profile-tabs__tab");
+            await h.waitFor(`document.querySelector("#student-profile-panel").textContent.includes("School of Design")`);
+            check("saved personal, guardian, admission, and academic data render in their profile tabs", true);
+            await h.evaluate(`document.querySelector('a[href="/students"]').click()`);
+            await h.waitFor(`location.pathname === "/students" && document.querySelectorAll("table.table tbody tr").length === 2`);
+        });
+
+        // 4. Recent student spotlight carousel --------------------------------
+        await step("interactive student spotlight", async () => {
+            await h.evaluate(`document.querySelector('a[href="/"]').click()`);
+            await h.waitFor(`location.pathname === "/" && document.querySelector(".student-feature__student") !== null`);
+            const firstName = await h.text(".student-feature__student-info strong");
+            check("spotlight renders the real student from the database", firstName.length > 0, firstName);
+
+            await h.click('button[aria-label="Next student"]');
+            await h.waitFor(`document.querySelector(".student-feature__student-info strong")?.textContent !== ${JSON.stringify(firstName)}`);
+            check("next control browses to another real student", true);
+
+            const dotCount = await h.evaluate(`document.querySelectorAll(".student-feature__dot").length`);
+            check("carousel exposes one dot per recent student", dotCount === 2, `got ${dotCount}`);
+
+            await h.evaluate(`document.querySelector(".student-feature__student").click()`);
+            await h.waitFor(`/^\\/students\\/[a-f0-9]+$/.test(location.pathname)`);
+            check("spotlight card opens the selected student's detail page", true);
+            await h.evaluate(`document.querySelector('a[href="/students"]').click()`);
+            await h.waitFor(`location.pathname === "/students" && document.querySelectorAll("table.table tbody tr").length === 2`);
+        });
+
+        // 5. Table structure ------------------------------------------------
         await step("table header columns match body columns", async () => {
             await h.waitFor(`document.querySelectorAll("table.table tbody tr").length === 2`);
             const columnsAligned = await h.evaluate(`(() => {
@@ -407,7 +515,7 @@ async function run() {
 
         // 5. Search ---------------------------------------------------------
         await step("search filters the table", async () => {
-            await h.setNativeValue('input[aria-label="Search students by name"]', "Two");
+            await h.setNativeValue('input[aria-label="Search students by name or ID"]', "Two");
             await h.waitFor(
                 `document.querySelectorAll("table.table tbody tr").length === 1 &&
                  document.body.textContent.includes("E2E Student Two")`,
@@ -415,7 +523,7 @@ async function run() {
             );
             check("search narrows the table to one matching student", true);
 
-            await h.setNativeValue('input[aria-label="Search students by name"]', "");
+            await h.setNativeValue('input[aria-label="Search students by name or ID"]', "");
             await h.waitFor(`document.querySelectorAll("table.table tbody tr").length === 2`, 8000);
             check("clearing search restores the full list", true);
         });
@@ -479,7 +587,14 @@ async function run() {
             await h.evaluate(`document.querySelector('a[href="/activity"]').click()`);
             await h.waitFor(`location.pathname === "/activity"`);
             await h.waitFor(
-                `document.querySelectorAll(".activity-item:not(.activity-item--skeleton)").length >= 3`
+                `(() => {
+                    const feed = document.querySelector(".activity-feed");
+                    if (!feed) return false;
+                    const text = feed.textContent || "";
+                    return document.querySelectorAll(".activity-item:not(.activity-item--skeleton)").length >= 3 &&
+                        text.includes("E2E Student One") && text.includes("E2E Student Two");
+                })()`,
+                10000
             );
             const activityText = await h.evaluate(
                 `document.querySelector(".activity-feed").textContent`
@@ -493,7 +608,10 @@ async function run() {
 
         // 11. Profile update --------------------------------------------------
         await step("profile update", async () => {
-            await h.evaluate(`document.querySelector('button[aria-label="Account menu"]').click()`);
+            const menuExpanded = await h.evaluate(
+                `document.querySelector('button[aria-label="Account menu"]')?.getAttribute("aria-expanded") === "true"`
+            );
+            if (!menuExpanded) await h.click('button[aria-label="Account menu"]');
             await h.waitFor(`document.querySelector(".user-menu") !== null`);
             await h.click(".user-menu a[href='/profile']");
             await h.waitFor(
@@ -535,7 +653,8 @@ async function run() {
         // 14. CSV export -------------------------------------------------------
         await step("CSV export downloads a file", async () => {
             const filesBefore = fs.readdirSync(downloadDir).length;
-            await h.clickByText("Export CSV", "button");
+            const exportClicked = await h.clickByText("Export CSV", "button");
+            if (!exportClicked) throw new Error("Export CSV button was not found");
             let downloaded = "";
             const dlDeadline = Date.now() + 8000;
             while (Date.now() < dlDeadline && !downloaded) {
@@ -545,7 +664,13 @@ async function run() {
                 if (files.length > filesBefore) downloaded = files[files.length - 1];
                 await sleep(200);
             }
-            if (!downloaded) throw new Error("no file appeared in the download directory");
+            if (!downloaded) {
+                const details = await h.evaluate(`({
+                    toast: [...document.querySelectorAll(".toast")].map((item) => item.textContent).join(" | "),
+                    exportRequests: performance.getEntriesByType("resource").filter((entry) => entry.name.includes("/students/export")).map((entry) => entry.name)
+                })`);
+                throw new Error(`no file appeared in the download directory: ${JSON.stringify(details)}`);
+            }
             const csv = fs.readFileSync(path.join(downloadDir, downloaded), "utf8");
             check(
                 "CSV export downloads a valid file",
@@ -569,7 +694,20 @@ async function run() {
             check("unauthenticated access redirects to /login?reason=login-required", true);
         });
 
-        // 16. Login again ------------------------------------------------------
+        // 16. OAuth one-use ticket failure handling --------------------------
+        await step("expired OAuth ticket is cleared and reported safely", async () => {
+            await h.navigate(`${BASE}/login#oauth_ticket=expired-test-ticket`);
+            await h.waitFor(`document.querySelector(".auth-banner--error") !== null`);
+            const message = await h.text(".auth-banner--error");
+            const hash = await h.evaluate(`location.hash`);
+            check(
+                "expired OAuth ticket shows a recoverable error without remaining in the URL",
+                /expired/i.test(message) && hash === "",
+                `${message} | hash: ${hash}`
+            );
+        });
+
+        // 17. Login again ------------------------------------------------------
         await step("login again", async () => {
             await h.waitFor(`document.querySelector("#auth-email") !== null`);
             await h.setNativeValue("#auth-email", email);

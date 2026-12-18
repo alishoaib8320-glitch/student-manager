@@ -12,8 +12,12 @@
 
 const { spawn } = require("node:child_process");
 const path = require("node:path");
+const crypto = require("node:crypto");
 const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
+const User = require("../models/User");
+const config = require("../config");
+const oauthController = require("../controllers/oauthController");
 
 const ROOT = path.join(__dirname, "..");
 const PORT = Number(process.env.SMOKE_PORT) || 8099;
@@ -64,6 +68,7 @@ async function request(method, route, options = {}) {
         method,
         headers,
         body,
+        redirect: options.redirect,
     });
 
     const text = await response.text();
@@ -108,6 +113,12 @@ function startServer() {
             NODE_ENV: "test",
             BCRYPT_ROUNDS: "4",
             AUTH_RATE_LIMIT_LOGIN_MAX: String(LOGIN_RATE_MAX),
+            // OAuth integration tests assert the disabled-provider path
+            // regardless of any credentials configured in the developer shell.
+            GOOGLE_CLIENT_ID: "",
+            GOOGLE_CLIENT_SECRET: "",
+            GITHUB_CLIENT_ID: "",
+            GITHUB_CLIENT_SECRET: "",
         },
         stdio: "ignore",
         windowsHide: true,
@@ -143,10 +154,292 @@ async function dropDatabase() {
     await mongoose.disconnect();
 }
 
+async function setSmokeUserRole(email, role) {
+    await mongoose.connect(MONGO_URI);
+    try {
+        const result = await User.updateOne({ email }, { $set: { role } });
+        if (result.matchedCount !== 1) throw new Error("Smoke user not found for role fixture.");
+    } finally {
+        await mongoose.disconnect();
+    }
+}
+
+function mockResponse() {
+    return {
+        statusCode: 200,
+        headers: {},
+        cookies: {},
+        clearedCookies: [],
+        body: null,
+        redirectUrl: null,
+        cookie(name, value, options) {
+            this.cookies[name] = { value, options };
+            return this;
+        },
+        clearCookie(name, options) {
+            this.clearedCookies.push({ name, options });
+            return this;
+        },
+        setHeader(name, value) {
+            this.headers[name] = value;
+            return this;
+        },
+        redirect(status, location) {
+            this.statusCode = status;
+            this.redirectUrl = location;
+            return this;
+        },
+        status(status) {
+            this.statusCode = status;
+            return this;
+        },
+        json(body) {
+            this.body = body;
+            return this;
+        },
+    };
+}
+
+function oauthRequest(provider, { query = {}, cookies = {}, body } = {}) {
+    return {
+        params: { provider },
+        query,
+        body,
+        headers: {
+            cookie: Object.entries(cookies)
+                .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
+                .join("; "),
+        },
+        protocol: "http",
+        get: (name) => (name.toLowerCase() === "host" ? `localhost:${PORT}` : ""),
+    };
+}
+
+async function testOAuthCallbackFlow(provider) {
+    const previousSettings = config.oauth.providers[provider];
+    const settings = {
+        enabled: true,
+        clientId: `${provider}-test-client`,
+        clientSecret: `${provider}-test-secret`,
+        callbackUrl: `http://localhost:${PORT}/auth/oauth/${provider}/callback`,
+    };
+    config.oauth.providers[provider] = settings;
+
+    const originalFetch = global.fetch;
+    const providerId = `${provider}-flow-${Date.now()}`;
+    const email = `${provider}-flow-${Date.now()}@example.com`;
+    let postedVerifier = "";
+    let fetchCalls = 0;
+
+    try {
+        const startResponse = mockResponse();
+        oauthController.start(oauthRequest(provider), startResponse);
+        const authUrl = new URL(startResponse.redirectUrl);
+        const stateCookie = startResponse.cookies[`sm_oauth_state_${provider}`];
+        const [state, verifier] = stateCookie.value.split(".");
+        const expectedChallenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+        check(
+            `${provider} OAuth start uses state, PKCE S256, and an HttpOnly state cookie`,
+            startResponse.statusCode === 302 && authUrl.searchParams.get("state") === state &&
+                authUrl.searchParams.get("code_challenge") === expectedChallenge &&
+                authUrl.searchParams.get("code_challenge_method") === "S256" &&
+                stateCookie.options.httpOnly && stateCookie.options.sameSite === "lax"
+        );
+
+        global.fetch = async (url, options = {}) => {
+            fetchCalls += 1;
+            const address = String(url);
+            if (address.endsWith("/token") || address.endsWith("/access_token")) {
+                postedVerifier = new URLSearchParams(options.body).get("code_verifier") || "";
+                return { ok: true, json: async () => ({ access_token: `${provider}-access-token` }) };
+            }
+            if (provider === "google" && address.includes("openidconnect.googleapis.com/v1/userinfo")) {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        sub: providerId,
+                        email,
+                        email_verified: true,
+                        name: "Google Flow Tester",
+                    }),
+                };
+            }
+            if (provider === "github" && address.endsWith("/user")) {
+                return { ok: true, json: async () => ({ id: providerId, login: "github-flow", name: "GitHub Flow Tester" }) };
+            }
+            if (provider === "github" && address.endsWith("/user/emails")) {
+                return {
+                    ok: true,
+                    json: async () => [{ email, primary: true, verified: true }],
+                };
+            }
+            throw new Error(`Unexpected mocked OAuth request: ${address}`);
+        };
+
+        const callbackResponse = mockResponse();
+        await oauthController.callback(
+            oauthRequest(provider, {
+                query: { state, code: `${provider}-authorization-code` },
+                cookies: { [`sm_oauth_state_${provider}`]: stateCookie.value },
+            }),
+            callbackResponse
+        );
+
+        const redirect = new URL(callbackResponse.redirectUrl);
+        const ticket = new URLSearchParams(redirect.hash.slice(1)).get("oauth_ticket");
+        const exchangeCookie = callbackResponse.cookies.sm_oauth_exchange;
+        check(
+            `${provider} callback verifies the profile and returns a one-use ticket (never a JWT)`,
+            callbackResponse.statusCode === 302 && ticket && exchangeCookie?.options?.httpOnly &&
+                redirect.hash.includes("oauth_ticket=") && !redirect.hash.includes("token=")
+        );
+        check(
+            `${provider} code exchange uses the original PKCE verifier`,
+            postedVerifier === verifier && fetchCalls >= (provider === "google" ? 2 : 3)
+        );
+
+        const exchangeResponse = mockResponse();
+        await oauthController.exchange(
+            oauthRequest(provider, {
+                body: { ticket },
+                cookies: { sm_oauth_exchange: exchangeCookie.value },
+            }),
+            exchangeResponse
+        );
+        const decoded = jwt.verify(exchangeResponse.body.token, config.jwt.secret);
+        check(
+            `${provider} exchange creates a passwordless user session with the least-privilege role`,
+            exchangeResponse.statusCode === 200 && decoded.id === exchangeResponse.body.user.id &&
+                decoded.role === "user" && exchangeResponse.body.user.hasPassword === false &&
+                exchangeResponse.body.user.authProviders.includes(provider)
+        );
+
+        const replayResponse = mockResponse();
+        await oauthController.exchange(
+            oauthRequest(provider, {
+                body: { ticket },
+                cookies: { sm_oauth_exchange: exchangeCookie.value },
+            }),
+            replayResponse
+        );
+        check(
+            `${provider} exchange ticket cannot be replayed`,
+            replayResponse.statusCode === 401 && replayResponse.body?.code === "OAUTH_TICKET_INVALID"
+        );
+    } finally {
+        global.fetch = originalFetch;
+        config.oauth.providers[provider] = previousSettings;
+    }
+}
+
+async function testOAuthIdentityPersistence() {
+    await mongoose.connect(MONGO_URI);
+    try {
+        const linkedEmail = `oauth-link-${Date.now()}@example.com`;
+        const localAdmin = await User.create({
+            name: "Existing Admin Account",
+            email: linkedEmail,
+            password: "existing-password-hash",
+            role: "admin",
+        });
+        const linked = await oauthController._findOrCreateOAuthUser("google", {
+            id: `google-${Date.now()}`,
+            email: linkedEmail,
+            name: "Provider Display Name",
+            verified: true,
+        });
+        check(
+            "verified Google email links to the existing account without changing name or role",
+            !linked.created && linked.user._id.equals(localAdmin._id) &&
+                linked.user.name === "Existing Admin Account" && linked.user.role === "admin" &&
+                linked.user.authProviders.includes("google")
+        );
+
+        const oauthEmail = `oauth-only-${Date.now()}@example.com`;
+        const created = await oauthController._findOrCreateOAuthUser("github", {
+            id: `github-${Date.now()}`,
+            email: oauthEmail,
+            name: "GitHub OAuth User",
+            verified: true,
+        });
+        check(
+            "OAuth-only account is created without a password or elevated role",
+            created.created && !created.user.password && created.user.role === "user" &&
+                created.user.authProviders.length === 1 && created.user.authProviders[0] === "github"
+        );
+
+        let unverifiedRejected = false;
+        try {
+            await oauthController._findOrCreateOAuthUser("google", {
+                id: `unverified-${Date.now()}`,
+                email: `unverified-${Date.now()}@example.com`,
+                name: "Unverified User",
+                verified: false,
+            });
+        } catch (err) {
+            unverifiedRejected = err.code === "email_unverified";
+        }
+        check("unverified provider emails cannot create accounts", unverifiedRejected);
+
+        const passwordlessLogin = await request("POST", "/auth/login", {
+            body: { email: oauthEmail, password: PASSWORD },
+        });
+        check(
+            "password login for an OAuth-only account fails cleanly (401, not a server error)",
+            passwordlessLogin.status === 401 && passwordlessLogin.body?.message === "Invalid email or password"
+        );
+        const oauthToken = jwt.sign(
+            { id: created.user._id.toString(), role: "user" },
+            JWT_SECRET,
+            { expiresIn: "1h" }
+        );
+        const passwordChange = await request("PATCH", "/auth/password", {
+            token: oauthToken,
+            body: { currentPassword: "current-password", newPassword: "another-new-password" },
+        });
+        check(
+            "password change gives OAuth-only users a clear, safe response",
+            passwordChange.status === 409 && passwordChange.body?.code === "PASSWORD_NOT_SET"
+        );
+
+        await testOAuthCallbackFlow("google");
+        await testOAuthCallbackFlow("github");
+    } finally {
+        await mongoose.disconnect();
+    }
+}
+
 async function runTests() {
     // --- public routes -----------------------------------------------------
     let response = await request("GET", "/test");
     check("health check responds", response.status === 200 && /working/.test(response.text));
+
+    response = await request("GET", "/auth/oauth/providers");
+    check(
+        "OAuth providers are reported disabled without credentials",
+        response.status === 200 && response.body?.providers?.google === false && response.body?.providers?.github === false
+    );
+    response = await request("GET", "/auth/oauth/google", {
+        headers: { Accept: "text/html" },
+        redirect: "manual",
+    });
+    check(
+        "OAuth browser navigation reaches Express and gracefully reports missing configuration",
+        response.status === 302 && /oauth_error=not_configured/.test(response.headers.get("location") || "")
+    );
+    response = await request("GET", "/auth/oauth/google/callback", {
+        headers: { Accept: "text/html" },
+        redirect: "manual",
+    });
+    check(
+        "OAuth callback is not swallowed by the SPA fallback",
+        response.status === 302 && /oauth_error=not_configured/.test(response.headers.get("location") || "")
+    );
+    response = await request("POST", "/auth/oauth/exchange", { body: { ticket: "invalid-ticket" } });
+    check(
+        "OAuth ticket exchange rejects missing browser binding",
+        response.status === 401 && response.body?.code === "OAUTH_TICKET_INVALID"
+    );
 
     response = await request("GET", "/does-not-exist");
     check("unknown route returns 404 JSON", response.status === 404 && response.body.message);
@@ -179,8 +472,28 @@ async function runTests() {
             response.body.user.email === email
     );
     check("register response never includes a password", !("password" in (response.body.user || {})));
+    check(
+        "local account advertises password sign-in only",
+        response.body.user?.authProviders?.includes("password") && response.body.user?.hasPassword === true
+    );
 
     const registeredToken = response.body.token;
+
+    response = await request("GET", "/students", { token: registeredToken });
+    check("non-admin user receives 403 for student listing", response.status === 403 && response.body?.code === "FORBIDDEN");
+    response = await request("GET", "/students/000000000000000000000000", { token: registeredToken });
+    check("non-admin user receives 403 before a student ID is resolved", response.status === 403);
+    response = await request("GET", "/students/export", { token: registeredToken });
+    check("non-admin user cannot export student records", response.status === 403);
+    response = await request("GET", "/stats/dashboard", { token: registeredToken });
+    check("non-admin user cannot access student analytics", response.status === 403);
+    response = await request("GET", "/activity", { token: registeredToken });
+    check("non-admin user cannot read activity that contains student data", response.status === 403);
+    response = await request("PATCH", "/auth/profile", {
+        token: registeredToken,
+        body: { name: "Smoke Tester", role: "admin" },
+    });
+    check("profile updates cannot promote the signed-in user", response.status === 200 && response.body.user.role === "user");
 
     response = await request("POST", "/auth/register", {
         body: { name: "Duplicate", email, password: PASSWORD },
@@ -232,6 +545,21 @@ async function runTests() {
     });
     check("unknown email is rejected", response.status === 401);
 
+    await setSmokeUserRole(email, "faculty");
+    response = await request("POST", "/auth/login", { body: { email, password: PASSWORD } });
+    const facultyToken = response.body?.token;
+    response = await request("GET", "/students", { token: facultyToken });
+    check("faculty role cannot access unassigned student records", response.status === 403);
+
+    await setSmokeUserRole(email, "student");
+    response = await request("POST", "/auth/login", { body: { email, password: PASSWORD } });
+    const studentToken = response.body?.token;
+    response = await request("GET", "/students/000000000000000000000000", { token: studentToken });
+    check("student role cannot browse another student by ID", response.status === 403);
+    response = await request("GET", "/students/export", { token: studentToken });
+    check("student role cannot download an export", response.status === 403);
+
+    await setSmokeUserRole(email, "admin");
     response = await request("POST", "/auth/login", {
         body: { email: email.toUpperCase(), password: PASSWORD },
     });
@@ -240,7 +568,14 @@ async function runTests() {
         response.status === 200 && typeof response.body.token === "string"
     );
 
-    const token = response.body.token;
+    let token = response.body.token;
+    const formerAdminToken = token;
+    await setSmokeUserRole(email, "user");
+    response = await request("GET", "/students", { token: formerAdminToken });
+    check("a stale admin JWT loses access immediately after database demotion", response.status === 403);
+    await setSmokeUserRole(email, "admin");
+    response = await request("POST", "/auth/login", { body: { email, password: PASSWORD } });
+    token = response.body.token;
 
     // --- token handling ----------------------------------------------------
     response = await request("GET", "/auth/me", { token });
@@ -266,16 +601,21 @@ async function runTests() {
     );
 
     response = await request("GET", "/students", {
-        headers: { Authorization: `bearer ${registeredToken}` },
+        headers: { Authorization: `bearer ${token}` },
     });
-    check("Bearer scheme is case-insensitive", response.status === 200);
+    check("Bearer scheme is case-insensitive for an authorized admin", response.status === 200);
 
     // --- student CRUD ------------------------------------------------------
     response = await request("POST", "/students", {
         token,
         body: { name: "Alice Johnson", age: 15, grade: "10" },
     });
-    check("create student returns 201", response.status === 201 && response.body._id);
+    check(
+        "basic student creation still works and generates an ID/status",
+        response.status === 201 && response.body._id &&
+            /^STU-\d{4}-[A-F0-9]{10}$/.test(response.body.admissionInfo?.studentId) &&
+            response.body.admissionInfo?.enrollmentStatus === "active"
+    );
     const studentId = response.body._id;
 
     response = await request("POST", "/students", {
@@ -287,6 +627,129 @@ async function runTests() {
         response.status === 201 && response.body.isAdmin === undefined && response.body.role === undefined
     );
     const injectedId = response.body._id;
+
+    const customStudentId = `COL-${Date.now()}`;
+    response = await request("POST", "/students", {
+        token,
+        body: {
+            name: "Detailed Profile Student",
+            age: 19,
+            grade: "Year 2",
+            personalInfo: {
+                dateOfBirth: "2006-04-15",
+                gender: "Female",
+                bloodGroup: "O+",
+                email: "profile-student@example.edu",
+                phone: "+1 (555) 010-1234",
+                address: "12 College Road",
+                city: "Boston",
+                state: "MA",
+                postalCode: "02110",
+            },
+            guardianInfo: {
+                name: "Taylor Guardian",
+                relationship: "Parent",
+                phone: "+1 555 010 1111",
+                email: "guardian@example.com",
+                occupation: "Teacher",
+            },
+            admissionInfo: {
+                studentId: customStudentId,
+                rollNumber: "R-204",
+                registrationNumber: "REG-2026-204",
+                admissionDate: "2025-08-20",
+                admissionType: "Regular",
+                enrollmentStatus: "active",
+            },
+            academicInfo: {
+                department: "School of Computing",
+                degree: "Bachelor of Science",
+                course: "Computer Science",
+                specialization: "Systems",
+                admissionBatch: "2025-2029",
+                academicYear: "2026-2027",
+                yearOfStudy: 2,
+                currentSemester: "Fall 2026",
+                section: "A",
+                advisor: "Dr. Example",
+            },
+        },
+    });
+    check(
+        "complete optional student profile creates with validated nested records",
+        response.status === 201 && response.body.personalInfo?.email === "profile-student@example.edu" &&
+            response.body.guardianInfo?.name === "Taylor Guardian" &&
+            response.body.admissionInfo?.studentId === customStudentId &&
+            response.body.academicInfo?.yearOfStudy === 2
+    );
+    const detailedStudentId = response.body._id;
+
+    response = await request("PUT", `/students/${detailedStudentId}`, {
+        token,
+        body: { personalInfo: { city: "Cambridge" } },
+    });
+    check(
+        "partial nested profile update preserves unspecified contact fields",
+        response.status === 200 && response.body.personalInfo?.city === "Cambridge" &&
+            response.body.personalInfo?.email === "profile-student@example.edu"
+    );
+
+    response = await request("PUT", `/students/${detailedStudentId}`, {
+        token,
+        body: { guardianInfo: { email: "" } },
+    });
+    check(
+        "blank optional nested fields can be cleared",
+        response.status === 200 && !response.body.guardianInfo?.email
+    );
+
+    response = await request("POST", "/students", {
+        token,
+        body: {
+            name: "Invalid Profile Email",
+            age: 20,
+            grade: "Year 2",
+            personalInfo: { email: "not-an-email" },
+        },
+    });
+    check(
+        "invalid optional profile email is rejected at the correct field",
+        response.status === 400 && response.body.errors.some((error) => error.field === "personalInfo.email")
+    );
+
+    response = await request("POST", "/students", {
+        token,
+        body: {
+            name: "Future Birth Date",
+            age: 20,
+            grade: "Year 2",
+            personalInfo: { dateOfBirth: "2999-01-01" },
+        },
+    });
+    check(
+        "future date of birth is rejected",
+        response.status === 400 && response.body.errors.some((error) => error.field === "personalInfo.dateOfBirth")
+    );
+
+    response = await request("POST", "/students", {
+        token,
+        body: {
+            name: "Duplicate Student ID",
+            age: 20,
+            grade: "Year 2",
+            admissionInfo: { studentId: customStudentId },
+        },
+    });
+    check(
+        "duplicate student IDs are rejected with a conflict",
+        response.status === 409 && response.body.code === "DUPLICATE_STUDENT_ID"
+    );
+
+    response = await request("GET", `/students?search=${encodeURIComponent(customStudentId)}`, { token });
+    check(
+        "student list search finds a student by its student ID",
+        response.status === 200 && response.body.students.some((student) => student._id === detailedStudentId)
+    );
 
     response = await request("POST", "/students", {
         token,
@@ -351,6 +814,7 @@ async function runTests() {
         body: { name: "Second User", email: secondEmail, password: PASSWORD },
     });
     check("second account registers", response.status === 201);
+    const secondToken = response.body?.token;
 
     response = await request("PATCH", "/auth/profile", {
         token,
@@ -401,11 +865,13 @@ async function runTests() {
     });
     check("old password no longer works", response.status === 401);
 
-    response = await request("GET", "/auth/users", { token });
+    response = await request("GET", "/auth/users", { token: secondToken });
     check(
         "non-admin cannot list users",
         response.status === 403 && response.body.code === "FORBIDDEN"
     );
+    response = await request("GET", "/auth/users", { token });
+    check("admin can list users", response.status === 200 && Array.isArray(response.body.users));
 
     // --- list: search / filter / sort / pagination / export --------------
     response = await request("GET", "/students?page=1&limit=10", { token });
@@ -573,8 +1039,12 @@ async function runTests() {
     response = await request("POST", "/auth/register", { body: {} });
     check("missing registration fields return 400", response.status === 400);
 
+    await testOAuthIdentityPersistence();
+
     // --- cleanup -----------------------------------------------------------
     await request("DELETE", `/students/${studentId}`, { token });
+    await request("DELETE", `/students/${injectedId}`, { token });
+    await request("DELETE", `/students/${detailedStudentId}`, { token });
     await request("DELETE", `/students/${searchId}`, { token });
 }
 

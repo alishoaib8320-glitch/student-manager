@@ -19,17 +19,37 @@ const UserSchema = new mongoose.Schema(
             maxlength: [254, "Email is too long"],
         },
 
-        // select: false keeps the hash out of every query result unless a
-        // caller explicitly asks for it, so it can never leak by accident.
+        // OAuth-only accounts have no local password. For accounts with a
+        // password, select:false prevents its hash leaking from queries.
         password: {
             type: String,
-            required: [true, "Password is required"],
+            required: false,
             select: false,
+        },
+
+        authProviders: {
+            type: [String],
+            enum: ["password", "google", "github"],
+            default: ["password"],
+        },
+
+        googleId: {
+            type: String,
+            select: false,
+            unique: true,
+            sparse: true,
+        },
+
+        githubId: {
+            type: String,
+            select: false,
+            unique: true,
+            sparse: true,
         },
 
         role: {
             type: String,
-            enum: ["user", "admin"],
+            enum: ["user", "admin", "faculty", "student"],
             default: "user",
         },
     },
