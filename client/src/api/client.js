@@ -108,15 +108,34 @@ export async function request(path, options = {}) {
     }
   }
 
-  // 401 handling — clear session and redirect to login with reason
+  // 401 handling — only genuine session failures (missing/expired/invalid
+  // token, deleted account) clear the session and redirect to login. Domain
+  // 401s such as BAD_PASSWORD (wrong current password) or OAUTH_TICKET_INVALID
+  // are thrown to the caller so the page can show its own message.
+  const SESSION_ERROR_CODES = new Set(['AUTH_REQUIRED', 'TOKEN_EXPIRED', 'TOKEN_INVALID', 'TOKEN_REVOKED', 'ACCOUNT_DISABLED', 'USER_NOT_FOUND']);
   if (res.status === 401) {
     const currentPath = window.location.pathname + window.location.search;
     const onAuthPage = currentPath.startsWith('/login');
-    if (!onAuthPage) {
+    const code = payload && typeof payload.code === 'string' ? payload.code : undefined;
+    const isSessionError = !code || SESSION_ERROR_CODES.has(code);
+    if (!onAuthPage && isSessionError) {
       clearSession();
       window.location.assign('/login?reason=expired');
     }
     throw toError(401, payload, 'Your session has expired. Please sign in again.');
+  }
+
+  // 403 handling — the backend rejected this caller for the resource (e.g.
+  // an administrator was demoted mid-session). Send the user to the
+  // access-denied page instead of a generic error; the backend response
+  // itself never included the protected data.
+  if (res.status === 403) {
+    const currentPath = window.location.pathname;
+    const code = payload && typeof payload.code === 'string' ? payload.code : undefined;
+    if (code === 'FORBIDDEN' && !currentPath.startsWith('/access-denied') && !currentPath.startsWith('/login')) {
+      window.location.assign('/access-denied');
+    }
+    throw toError(res.status, payload, `Request failed (${res.status}).`);
   }
 
   if (!res.ok) {
@@ -171,6 +190,20 @@ export async function exchangeOAuthTicket(ticket) {
 
 export async function me() {
   return withMessage(request('/auth/me'), 'Unable to verify your session.');
+}
+
+export async function logout() {
+  return withMessage(
+    request('/auth/logout', { method: 'POST', body: {} }),
+    'Could not log out.'
+  );
+}
+
+export async function logoutAll() {
+  return withMessage(
+    request('/auth/logout-all', { method: 'POST', body: {} }),
+    'Could not log out from all sessions.'
+  );
 }
 
 export async function updateProfile(fields) {

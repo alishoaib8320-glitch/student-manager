@@ -328,3 +328,110 @@ h1, h2, h3, h4,
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* SIMS redesign layer: navbar search/notifications, footer, module pages. */
+body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+.topbar__brand { display: inline-flex; align-items: center; gap: 9px; }
+.topbar__logo-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; flex: 0 0 auto;
+  color: var(--accent-contrast); background: var(--accent);
+  border-radius: 8px;
+}
+.topbar__search {
+  display: flex; align-items: center; gap: 6px;
+  width: min(215px, 22vw); color: var(--text-3);
+}
+.topbar__search-input {
+  width: 100%; height: 34px; padding: 0 10px;
+  color: var(--text); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font-size: 12px; outline: none;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.topbar__search-input::placeholder { color: var(--text-3); }
+.topbar__search-input:hover { border-color: var(--border-strong); }
+.topbar__search-input:focus { background: var(--surface); border-color: var(--accent); box-shadow: var(--focus-ring); }
+.topbar__notif { position: relative; display: inline-flex; }
+.notif-panel {
+  position: absolute; top: calc(100% + 10px); right: 0; z-index: 60;
+  width: min(340px, 92vw); overflow: hidden;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-dropdown);
+}
+.notif-panel__head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 12px 14px; border-bottom: 1px solid var(--border);
+}
+.notif-panel__title { color: var(--text); font-size: 13px; font-weight: 650; }
+.notif-panel__sub { margin-top: 1px; color: var(--text-3); font-size: 11px; }
+.notif-panel__link { color: var(--accent); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.notif-panel__link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.notif-panel__list { max-height: 320px; overflow-y: auto; }
+.notif-panel__list li { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.notif-panel__list li:last-child { border-bottom: 0; }
+.notif-panel__desc { color: var(--text-2); font-size: 12px; line-height: 1.5; }
+.notif-panel__meta { margin-top: 2px; color: var(--text-3); font-size: 11px; }
+.notif-panel__state { padding: 16px 14px; color: var(--text-3); font-size: 12px; text-align: center; }
+
+.sims-footer { flex-wrap: wrap; align-items: center; row-gap: 8px; }
+.sims-footer__brand { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.sims-footer__mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; color: var(--accent); background: var(--accent-soft);
+  border-radius: 7px;
+}
+.sims-footer__name { color: var(--text-2); font-weight: 650; }
+.sims-footer__tagline { color: var(--text-3); }
+.sims-footer__links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.sims-footer__links a, .sims-footer__link-btn {
+  color: var(--text-2); font-size: 12px; font-weight: 500; text-decoration: none;
+}
+.sims-footer__links a:hover, .sims-footer__link-btn:hover { color: var(--accent); }
+.sims-footer__link-btn { padding: 0; background: none; border: 0; font: inherit; cursor: pointer; }
+.sims-footer__meta { color: var(--text-3); white-space: nowrap; }
+.sims-help h3 { margin: 16px 0 4px; color: var(--text); font-size: 13px; font-weight: 650; }
+.sims-help h3:first-child { margin-top: 0; }
+.sims-help p { color: var(--text-2); font-size: 13px; line-height: 1.65; }
+.sims-help a { color: var(--accent); font-weight: 600; }
+.sims-help a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.sims-page-header { margin-bottom: 2px; }
+.module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.module-card {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 18px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+.module-card:hover { transform: translateY(-1px); border-color: var(--border-strong); }
+.module-card__icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 38px; height: 38px; color: var(--accent); background: var(--accent-soft);
+  border-radius: 9px;
+}
+.module-card__title { color: var(--text); font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.module-card__desc { flex: 1; color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.module-card__foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.module-card__link { color: var(--accent); font-size: 12px; font-weight: 650; }
+.module-card__link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.placeholder-panel { padding: 10px 4px 2px; }
+.report-card__actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.profile-placeholder-panel { padding-top: 6px; }
+.dash-modules__links { display: flex; flex-wrap: wrap; gap: 10px; }
+
+@media (min-width: 681px) {
+  .topbar__nav { overflow-x: auto; scrollbar-width: none; }
+  .topbar__nav::-webkit-scrollbar { display: none; }
+}
+@media (max-width: 1220px) {
+  .topbar__link { padding-inline: 8px; }
+}
+@media (max-width: 1150px) {
+  .topbar__search { display: none; }
+}
+@media (max-width: 640px) {
+  .sims-footer__tagline { display: none; }
+  .sims-footer__meta { white-space: normal; }
+}

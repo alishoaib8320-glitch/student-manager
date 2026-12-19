@@ -317,7 +317,7 @@ export default function LoginPage() {
           </button>
         </p>
         </div>
-        <p className="auth-page__note">Signed-in members can browse the student directory. Only administrators can add, edit, delete, or export records.</p>
+        <p className="auth-page__note">Student records are available only to administrators. Members can manage their own profile and password.</p>
       </div>
     </div>
   );

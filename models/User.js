@@ -52,6 +52,14 @@ const UserSchema = new mongoose.Schema(
             enum: ["user", "admin", "faculty", "student"],
             default: "user",
         },
+
+        // Set (to a date) to disable an account without deleting it. The
+        // auth middleware rejects tokens for disabled accounts on every
+        // request, so existing sessions stop working immediately.
+        disabledAt: {
+            type: Date,
+            default: null,
+        },
     },
     { timestamps: true }
 );

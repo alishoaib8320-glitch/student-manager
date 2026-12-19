@@ -2,8 +2,10 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
 
 const User = require("../models/User");
+const Session = require("../models/Session");
 const config = require("../config");
 const activity = require("../services/activity");
+const { createSessionId, hashSessionId } = require("../utils/sessionToken");
 const {
     normalizeEmail,
     validateRegistration,
@@ -35,11 +37,19 @@ function toPublicUser(user) {
     };
 }
 
-function signToken(user) {
-    return jwt.sign(
+/**
+ * Issue a JWT backed by a server-side Session record. The token carries a
+ * random session id (`sid`); only its SHA-256 hash is stored, so logout can
+ * revoke this exact session in the database even though JWTs are otherwise
+ * stateless. The session expires together with the JWT (TTL-indexed).
+ */
+async function signToken(user) {
+    const sessionId = createSessionId();
+    const token = jwt.sign(
         {
             id: user._id.toString(),
             role: user.role || "user",
+            sid: sessionId,
         },
         config.jwt.secret,
         {
@@ -47,6 +57,19 @@ function signToken(user) {
             algorithm: config.jwt.algorithm,
         }
     );
+
+    const decoded = jwt.decode(token);
+    const expiresAt = decoded && decoded.exp
+        ? new Date(decoded.exp * 1000)
+        : new Date(Date.now() + 60 * 60 * 1000);
+
+    await Session.create({
+        user: user._id,
+        tokenHash: hashSessionId(sessionId),
+        expiresAt,
+    });
+
+    return token;
 }
 
 function validationError(res, errors) {
@@ -98,7 +121,7 @@ async function register(req, res, next) {
 
         return res.status(201).json({
             message: "User registered successfully",
-            token: signToken(user),
+            token: await signToken(user),
             user: toPublicUser(user),
         });
     } catch (err) {
@@ -150,6 +173,13 @@ async function login(req, res, next) {
             });
         }
 
+        if (user.disabledAt) {
+            return res.status(401).json({
+                message: "This account has been disabled.",
+                code: "ACCOUNT_DISABLED",
+            });
+        }
+
         await activity.record({
             user,
             action: "auth.login",
@@ -160,7 +190,7 @@ async function login(req, res, next) {
 
         return res.status(200).json({
             message: "Login successful",
-            token: signToken(user),
+            token: await signToken(user),
             user: toPublicUser(user),
         });
     } catch (err) {
@@ -297,6 +327,14 @@ async function changePassword(req, res, next) {
         user.password = await bcrypt.hash(values.newPassword, config.bcryptRounds);
         await user.save();
 
+        // Revoke every other session for this account; the session that made
+        // this request stays signed in.
+        const otherSessions = { user: user._id, revokedAt: null };
+        if (req.user && req.user.sessionId) {
+            otherSessions._id = { $ne: req.user.sessionId };
+        }
+        await Session.updateMany(otherSessions, { $set: { revokedAt: new Date() } });
+
         await activity.record({
             user,
             action: "user.password_change",
@@ -305,8 +343,65 @@ async function changePassword(req, res, next) {
             description: `${user.name} changed their password.`,
         });
 
-        // Note: tokens stay valid until they expire - JWTs are stateless.
         return res.status(200).json({ message: "Password updated." });
+    } catch (err) {
+        return next(err);
+    }
+}
+
+// LOGOUT (current session) ----------------------------------------------
+// Reached via logoutAuth, which verifies the JWT signature but tolerates an
+// already-expired or already-revoked session so logout is idempotent and
+// never asks for the password again. Only the caller's own session (taken
+// from the verified token) is revoked; any ids in the request body are
+// ignored, so nobody can revoke another user's session.
+async function logout(req, res, next) {
+    try {
+        if (req.user && req.user.sessionId) {
+            await Session.updateOne(
+                { _id: req.user.sessionId, revokedAt: null },
+                { $set: { revokedAt: new Date() } }
+            );
+        }
+
+        const actor = req.user && req.user.id
+            ? await User.findById(req.user.id).select("name email").lean()
+            : null;
+        await activity.record({
+            user: actor,
+            action: "auth.logout",
+            entity: "user",
+            entityId: req.user.id,
+            description: actor ? `${actor.name} logged out.` : "User logged out.",
+        });
+
+        res.setHeader("Cache-Control", "no-store");
+        return res.status(200).json({ message: "Logged out successfully" });
+    } catch (err) {
+        return next(err);
+    }
+}
+
+// LOGOUT FROM ALL SESSIONS ----------------------------------------------
+// Revokes every session belonging to the signed-in user (and nobody else).
+async function logoutAll(req, res, next) {
+    try {
+        await Session.updateMany(
+            { user: req.user.id, revokedAt: null },
+            { $set: { revokedAt: new Date() } }
+        );
+
+        const actor = await User.findById(req.user.id).select("name email").lean();
+        await activity.record({
+            user: actor,
+            action: "auth.logout_all",
+            entity: "user",
+            entityId: req.user.id,
+            description: actor ? `${actor.name} logged out from all sessions.` : "User logged out from all sessions.",
+        });
+
+        res.setHeader("Cache-Control", "no-store");
+        return res.status(200).json({ message: "Logged out from all sessions" });
     } catch (err) {
         return next(err);
     }
@@ -337,6 +432,8 @@ module.exports = {
     register,
     login,
     me,
+    logout,
+    logoutAll,
     updateProfile,
     changePassword,
     listUsers,

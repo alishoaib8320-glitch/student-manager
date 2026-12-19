@@ -17,6 +17,7 @@ const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const config = require("../config");
+const authController = require("../controllers/authController");
 const oauthController = require("../controllers/oauthController");
 
 const ROOT = path.join(__dirname, "..");
@@ -159,6 +160,26 @@ async function setSmokeUserRole(email, role) {
     try {
         const result = await User.updateOne({ email }, { $set: { role } });
         if (result.matchedCount !== 1) throw new Error("Smoke user not found for role fixture.");
+    } finally {
+        await mongoose.disconnect();
+    }
+}
+
+async function updateSmokeUser(email, update) {
+    await mongoose.connect(MONGO_URI);
+    try {
+        const result = await User.updateOne({ email }, update);
+        if (result.matchedCount !== 1) throw new Error("Smoke user not found for update fixture.");
+    } finally {
+        await mongoose.disconnect();
+    }
+}
+
+async function deleteSmokeUser(email) {
+    await mongoose.connect(MONGO_URI);
+    try {
+        const result = await User.deleteOne({ email });
+        if (result.deletedCount !== 1) throw new Error("Smoke user not found for delete fixture.");
     } finally {
         await mongoose.disconnect();
     }
@@ -388,11 +409,17 @@ async function testOAuthIdentityPersistence() {
             "password login for an OAuth-only account fails cleanly (401, not a server error)",
             passwordlessLogin.status === 401 && passwordlessLogin.body?.message === "Invalid email or password"
         );
-        const oauthToken = jwt.sign(
-            { id: created.user._id.toString(), role: "user" },
-            JWT_SECRET,
-            { expiresIn: "1h" }
-        );
+        // Issue a real server-side session token for this OAuth-only user.
+        // The spawned server uses JWT_SECRET from the smoke env, so align the
+        // test-process config secret for this one signing call.
+        const previousJwtSecret = config.jwt.secret;
+        config.jwt.secret = JWT_SECRET;
+        let oauthToken;
+        try {
+            oauthToken = await authController.signToken(created.user);
+        } finally {
+            config.jwt.secret = previousJwtSecret;
+        }
         const passwordChange = await request("PATCH", "/auth/password", {
             token: oauthToken,
             body: { currentPassword: "current-password", newPassword: "another-new-password" },
@@ -400,6 +427,25 @@ async function testOAuthIdentityPersistence() {
         check(
             "password change gives OAuth-only users a clear, safe response",
             passwordChange.status === 409 && passwordChange.body?.code === "PASSWORD_NOT_SET"
+        );
+
+        const oauthStudents = await request("GET", "/students", { token: oauthToken });
+        check(
+            "OAuth member session cannot list student records",
+            oauthStudents.status === 403 &&
+                oauthStudents.body.code === "FORBIDDEN" &&
+                !("students" in oauthStudents.body)
+        );
+
+        const oauthLogout = await request("POST", "/auth/logout", { token: oauthToken });
+        check(
+            "OAuth session can log out without entering a password",
+            oauthLogout.status === 200 && oauthLogout.body.message === "Logged out successfully"
+        );
+        const oauthAfterLogout = await request("GET", "/auth/me", { token: oauthToken });
+        check(
+            "logged-out OAuth token is revoked by the backend",
+            oauthAfterLogout.status === 401 && oauthAfterLogout.body.code === "TOKEN_REVOKED"
         );
 
         await testOAuthCallbackFlow("google");
@@ -461,6 +507,24 @@ async function runTests() {
     });
     check("empty Bearer token is rejected", response.status === 401);
 
+    response = await request("GET", "/students/000000000000000000000000");
+    check(
+        "student profile requires a token",
+        response.status === 401 && response.body.code === "AUTH_REQUIRED"
+    );
+
+    response = await request("GET", "/students/grades");
+    check(
+        "grade list requires a token",
+        response.status === 401 && response.body.code === "AUTH_REQUIRED"
+    );
+
+    response = await request("GET", "/stats/dashboard");
+    check(
+        "dashboard analytics require a token",
+        response.status === 401 && response.body.code === "AUTH_REQUIRED"
+    );
+
     // --- registration ------------------------------------------------------
     response = await request("POST", "/auth/register", {
         body: { name: "Smoke Tester", email, password: PASSWORD },
@@ -476,21 +540,31 @@ async function runTests() {
         "local account advertises password sign-in only",
         response.body.user?.authProviders?.includes("password") && response.body.user?.hasPassword === true
     );
+    check(
+        "register response contains only public account fields and no student records",
+        !("students" in response.body) &&
+            !("student" in response.body) &&
+            Object.keys(response.body.user || {}).every((key) =>
+                ["id", "name", "email", "role", "authProviders", "hasPassword", "createdAt"].includes(key)
+            )
+    );
 
     const registeredToken = response.body.token;
 
     response = await request("GET", "/students", { token: registeredToken });
     check(
-        "signed-in member can browse the student directory read-only",
-        response.status === 200 && Array.isArray(response.body.students)
+        "signed-in member cannot list student records",
+        response.status === 403 &&
+            response.body.code === "FORBIDDEN" &&
+            !("students" in response.body)
     );
     response = await request("GET", "/students/000000000000000000000000", { token: registeredToken });
-    check("member reading a missing student gets a normal 404", response.status === 404);
-    response = await request("GET", "/students/grades", { token: registeredToken });
     check(
-        "member can load grade filters for the directory",
-        response.status === 200 && Array.isArray(response.body.grades)
+        "member cannot probe a student profile by ID",
+        response.status === 403 && response.body.code === "FORBIDDEN"
     );
+    response = await request("GET", "/students/grades", { token: registeredToken });
+    check("member cannot read grade filters", response.status === 403 && response.body.code === "FORBIDDEN");
     response = await request("POST", "/students", {
         token: registeredToken,
         body: { name: "Member Created", age: 15, grade: "10" },
@@ -512,11 +586,11 @@ async function runTests() {
     check("non-admin user cannot export student records", response.status === 403);
     response = await request("GET", "/stats/dashboard", { token: registeredToken });
     check(
-        "member can view dashboard aggregates without activity data",
-        response.status === 200 &&
-            typeof response.body.totals?.students === "number" &&
-            Array.isArray(response.body.recentActivity) &&
-            response.body.recentActivity.length === 0
+        "member cannot read dashboard analytics",
+        response.status === 403 &&
+            response.body.code === "FORBIDDEN" &&
+            !("totals" in response.body) &&
+            !("recentStudents" in response.body)
     );
     response = await request("GET", "/activity", { token: registeredToken });
     check("non-admin user cannot read activity that contains student data", response.status === 403);
@@ -581,9 +655,15 @@ async function runTests() {
     const facultyToken = response.body?.token;
     response = await request("GET", "/students", { token: facultyToken });
     check(
-        "faculty role can browse student records",
-        response.status === 200 && Array.isArray(response.body.students)
+        "faculty role cannot list student records",
+        response.status === 403 && response.body.code === "FORBIDDEN"
     );
+    response = await request("GET", "/students/000000000000000000000000", { token: facultyToken });
+    check("faculty role cannot open student profiles", response.status === 403);
+    response = await request("GET", "/students/grades", { token: facultyToken });
+    check("faculty role cannot read grade filters", response.status === 403);
+    response = await request("GET", "/stats/dashboard", { token: facultyToken });
+    check("faculty role cannot read dashboard analytics", response.status === 403);
     response = await request("POST", "/students", {
         token: facultyToken,
         body: { name: "Faculty Created", age: 15, grade: "10" },
@@ -595,9 +675,13 @@ async function runTests() {
     const studentToken = response.body?.token;
     response = await request("GET", "/students", { token: studentToken });
     check(
-        "student role can browse classmates",
-        response.status === 200 && Array.isArray(response.body.students)
+        "student role cannot list student records",
+        response.status === 403 && response.body.code === "FORBIDDEN"
     );
+    response = await request("GET", "/students/000000000000000000000000", { token: studentToken });
+    check("student role cannot open student profiles", response.status === 403);
+    response = await request("GET", "/stats/dashboard", { token: studentToken });
+    check("student role cannot read dashboard analytics", response.status === 403);
     response = await request("PUT", "/students/000000000000000000000000", {
         token: studentToken,
         body: { name: "Student Edited" },
@@ -628,13 +712,16 @@ async function runTests() {
         response.status === 403
     );
     response = await request("GET", "/students", { token: formerAdminToken });
-    check("a demoted admin keeps read-only directory access", response.status === 200);
+    check(
+        "a demoted admin loses student directory access immediately",
+        response.status === 403 && response.body.code === "FORBIDDEN"
+    );
+    response = await request("GET", "/students/000000000000000000000000", { token: formerAdminToken });
+    check("a demoted admin loses student profile access immediately", response.status === 403);
     response = await request("GET", "/stats/dashboard", { token: formerAdminToken });
     check(
-        "a stale admin JWT stops receiving dashboard activity right after demotion",
-        response.status === 200 &&
-            Array.isArray(response.body.recentActivity) &&
-            response.body.recentActivity.length === 0
+        "a demoted admin loses dashboard analytics immediately",
+        response.status === 403 && response.body.code === "FORBIDDEN"
     );
     await setSmokeUserRole(email, "admin");
     response = await request("POST", "/auth/login", { body: { email, password: PASSWORD } });
@@ -746,6 +833,16 @@ async function runTests() {
             response.body.academicInfo?.yearOfStudy === 2
     );
     const detailedStudentId = response.body._id;
+
+    response = await request("GET", `/students/${detailedStudentId}`, { token });
+    check(
+        "administrator can read the complete personal, guardian, admission and academic profile",
+        response.status === 200 &&
+            response.body.personalInfo?.email === "profile-student@example.edu" &&
+            response.body.guardianInfo?.name === "Taylor Guardian" &&
+            response.body.admissionInfo?.studentId === customStudentId &&
+            response.body.academicInfo?.department === "School of Computing"
+    );
 
     response = await request("PUT", `/students/${detailedStudentId}`, {
         token,
@@ -878,6 +975,15 @@ async function runTests() {
     });
     check("second account registers", response.status === 201);
     const secondToken = response.body?.token;
+    const secondUserId = response.body?.user?.id;
+
+    response = await request("GET", "/auth/me", { token: secondToken });
+    check(
+        "member can still read their own account",
+        response.status === 200 &&
+            response.body.user.email === secondEmail &&
+            response.body.user.role === "user"
+    );
 
     response = await request("PATCH", "/auth/profile", {
         token,
@@ -936,6 +1042,121 @@ async function runTests() {
     response = await request("GET", "/auth/users", { token });
     check("admin can list users", response.status === 200 && Array.isArray(response.body.users));
 
+    // --- sessions: logout / revocation / logout-all ------------------------
+    const sessionEmail = `session-${Date.now()}@example.com`;
+    response = await request("POST", "/auth/register", {
+        body: { name: "Session User", email: sessionEmail, password: PASSWORD },
+    });
+    check("session test account registers", response.status === 201);
+    const sessionUserId = response.body?.user?.id;
+    const sessionTokenA = response.body?.token;
+
+    response = await request("POST", "/auth/login", { body: { email: sessionEmail, password: PASSWORD } });
+    const sessionTokenB = response.body?.token;
+    response = await request("GET", "/auth/me", { token: sessionTokenB });
+    check(
+        "a second login creates another working session",
+        response.status === 200 && response.body.user.email === sessionEmail
+    );
+
+    response = await request("POST", "/auth/login", { body: { email: sessionEmail, password: PASSWORD } });
+    const sessionTokenC = response.body?.token;
+
+    response = await request("POST", "/auth/logout", { token: sessionTokenA });
+    check(
+        "logout works without entering a password again",
+        response.status === 200 && response.body.message === "Logged out successfully"
+    );
+    response = await request("GET", "/auth/me", { token: sessionTokenA });
+    check(
+        "a logged-out token is revoked by the backend",
+        response.status === 401 && response.body.code === "TOKEN_REVOKED"
+    );
+    response = await request("GET", "/auth/me", { token: sessionTokenB });
+    check("logging out one session leaves the other session working", response.status === 200);
+
+    response = await request("POST", "/auth/logout", { token: sessionTokenA });
+    check("logout is idempotent for an already-revoked token", response.status === 200);
+
+    response = await request("PATCH", "/auth/password", {
+        token: sessionTokenB,
+        body: { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
+    });
+    check("session user password change succeeds", response.status === 200);
+    response = await request("GET", "/auth/me", { token: sessionTokenC });
+    check(
+        "password change revokes the account's other sessions",
+        response.status === 401 && response.body.code === "TOKEN_REVOKED"
+    );
+    response = await request("GET", "/auth/me", { token: sessionTokenB });
+    check("password change keeps the current session working", response.status === 200);
+
+    response = await request("POST", "/auth/login", { body: { email: sessionEmail, password: NEW_PASSWORD } });
+    const sessionTokenD = response.body?.token;
+    response = await request("GET", "/auth/me", { token: sessionTokenD });
+    check("login with the new password issues a fresh working session", response.status === 200);
+
+    response = await request("POST", "/auth/logout-all", {
+        token: sessionTokenB,
+        body: { userId: secondUserId, sessionId: "foreign-session-id" },
+    });
+    check(
+        "logout-all succeeds for the signed-in user",
+        response.status === 200 && response.body.message === "Logged out from all sessions"
+    );
+    const afterLogoutAllB = await request("GET", "/auth/me", { token: sessionTokenB });
+    const afterLogoutAllD = await request("GET", "/auth/me", { token: sessionTokenD });
+    check(
+        "logout-all revokes every session belonging to the user",
+        afterLogoutAllB.status === 401 && afterLogoutAllB.body.code === "TOKEN_REVOKED" &&
+            afterLogoutAllD.status === 401 && afterLogoutAllD.body.code === "TOKEN_REVOKED"
+    );
+    response = await request("GET", "/auth/me", { token: secondToken });
+    check("logout-all cannot revoke another user's session", response.status === 200);
+
+    response = await request("POST", "/auth/login", { body: { email: sessionEmail, password: NEW_PASSWORD } });
+    const sessionTokenE = response.body?.token;
+    response = await request("GET", "/auth/me", { token: sessionTokenE });
+    check("logging in again after logout-all works", response.status === 200);
+
+    const expiredLogoutToken = jwt.sign(
+        { id: sessionUserId, role: "user", sid: crypto.randomBytes(32).toString("base64url") },
+        JWT_SECRET,
+        { expiresIn: -10 }
+    );
+    response = await request("POST", "/auth/logout", { token: expiredLogoutToken });
+    check("logout with an expired token still succeeds safely", response.status === 200);
+
+    response = await request("POST", "/auth/logout", { token: "garbage.token.value" });
+    check("logout with a malformed token is rejected", response.status === 401 && response.body.code === "TOKEN_INVALID");
+
+    await updateSmokeUser(sessionEmail, { $set: { disabledAt: new Date() } });
+    response = await request("GET", "/auth/me", { token: sessionTokenE });
+    check(
+        "a disabled account cannot keep using an active session",
+        response.status === 401 && response.body.code === "ACCOUNT_DISABLED"
+    );
+    await updateSmokeUser(sessionEmail, { $set: { disabledAt: null } });
+    response = await request("GET", "/auth/me", { token: sessionTokenE });
+    check("re-enabling the account restores its session", response.status === 200);
+
+    const deletedEmail = `deleted-${Date.now()}@example.com`;
+    response = await request("POST", "/auth/register", {
+        body: { name: "Deleted User", email: deletedEmail, password: PASSWORD },
+    });
+    const deletedToken = response.body?.token;
+    await deleteSmokeUser(deletedEmail);
+    response = await request("GET", "/auth/me", { token: deletedToken });
+    check(
+        "a deleted account cannot keep using its token",
+        response.status === 401 && response.body.code === "USER_NOT_FOUND"
+    );
+    response = await request("GET", "/students", { token: deletedToken });
+    check(
+        "a deleted account cannot access student records",
+        response.status === 401 && response.body.code === "USER_NOT_FOUND"
+    );
+
     // --- list: search / filter / sort / pagination / export --------------
     response = await request("GET", "/students?page=1&limit=10", { token });
     check(
@@ -962,8 +1183,13 @@ async function runTests() {
 
     response = await request("GET", `/students/${searchId}`, { token: secondToken });
     check(
-        "member can open another student's full profile by ID",
-        response.status === 200 && response.body._id === searchId && response.body.name === uniqueName
+        "member cannot open another student's full profile by ID",
+        response.status === 403 &&
+            response.body.code === "FORBIDDEN" &&
+            !("guardianInfo" in response.body) &&
+            !("personalInfo" in response.body) &&
+            !("admissionInfo" in response.body) &&
+            !("academicInfo" in response.body)
     );
 
     response = await request(

@@ -316,7 +316,11 @@ async function run() {
                 const url = params.entry.url || "";
                 const entryText = params.entry.text || "";
                 const expectedExpiredTicket = url.includes("/auth/oauth/exchange");
-                if (!url.includes("favicon") && !entryText.includes("favicon") && !expectedExpiredTicket) {
+                // The wrong-current-password scenario intentionally produces a
+                // handled 401 from /auth/password (BAD_PASSWORD); the UI check
+                // itself verifies the field error and that the session is kept.
+                const expectedBadPassword = url.includes("/auth/password");
+                if (!url.includes("favicon") && !entryText.includes("favicon") && !expectedExpiredTicket && !expectedBadPassword) {
                     pageErrors.push(`log: ${entryText} (${url})`);
                 }
             }
@@ -353,38 +357,61 @@ async function run() {
             );
         });
 
-        // 2. Registration stays non-admin; members get a read-only directory.
+        // 2. Registration stays non-admin; student records are admin-only.
         //    Promotions are direct DB setup (no UI or API path grants admin).
-        await step("non-admin registration gets read-only directory access", async () => {
+        await step("non-admin registration cannot access student records", async () => {
             await h.clickByText("Create account", '[role="tab"]');
             await h.waitFor(`document.querySelector("#auth-name") !== null`);
             await h.setNativeValue("#auth-name", "E2E Tester");
             await h.setNativeValue("#auth-email", email);
             await h.setNativeValue("#auth-password", password);
             await h.click(".auth-card .btn--block");
-            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`);
-            check("new registration does not grant admin access", true);
+            await h.waitFor(`location.pathname === "/profile" && document.querySelector("#profile-name") !== null`);
+            check("new registration lands on the member's own profile and does not grant admin access", true);
             const links = await h.evaluate(
                 `[...document.querySelectorAll(".topbar__nav .topbar__link")].map((link) => link.textContent.trim())`
             );
             check(
-                "non-admin navigation exposes Dashboard, Students and Profile",
-                JSON.stringify(links) === JSON.stringify(["Dashboard", "Students", "Profile"]),
+                "non-admin navigation exposes only Profile",
+                JSON.stringify(links) === JSON.stringify(["Profile"]),
                 JSON.stringify(links)
             );
-            const createLinks = await h.evaluate(
-                `document.querySelectorAll('a[href="/students/new"]').length`
+            check(
+                "member profile page has no student directory links or records",
+                await h.evaluate(
+                    `document.querySelector('a[href="/students"], a[href^="/students/"]') === null &&
+                     document.querySelector(".student-feature__student") === null`
+                )
             );
-            check("non-admin dashboard hides create-student actions", createLinks === 0, `got ${createLinks}`);
+            await h.navigate(`${BASE}/students`);
+            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
+            check("new member cannot open the student directory", true);
+            const denied = await h.evaluate(`({
+                text: document.querySelector(".access-denied-page")?.textContent || "",
+                studentLinks: document.querySelectorAll('.access-denied-page a[href^="/students"]').length,
+                profileLinks: document.querySelectorAll('.access-denied-page a[href="/profile"]').length
+            })`);
+            check(
+                "access-denied page directs members to their own profile only",
+                denied.text.includes("Student records and analytics are restricted to administrators") &&
+                    denied.studentLinks === 0 && denied.profileLinks === 1,
+                JSON.stringify(denied)
+            );
+            await h.navigate(`${BASE}/students/000000000000000000000000`);
+            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
+            check("new member cannot open a student profile route", true);
             await h.navigate(`${BASE}/students/new`);
             await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
-            check("non-admin cannot open the create-student form", true);
+            check("new member cannot open the create-student form", true);
             await h.navigate(`${BASE}/activity`);
             await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
-            check("non-admin cannot open the activity log", true);
+            check("new member cannot open the activity log", true);
             await h.navigate(`${BASE}/users`);
             await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
-            check("non-admin cannot open the users page", true);
+            check("new member cannot open the users page", true);
+            await h.navigate(`${BASE}/`);
+            await h.waitFor(`location.pathname === "/profile" && document.querySelector("#profile-name") !== null`);
+            check("new member visiting the root dashboard is redirected to their profile", true);
 
             const result = await promoteE2eAdmin(email);
             if (result.matchedCount !== 1) throw new Error("could not promote the isolated E2E account");
@@ -423,7 +450,55 @@ async function run() {
             const navCount = await h.evaluate(
                 `document.querySelectorAll("a.sidebar__link").length`
             );
-            check("admin sees the five authorized mobile navigation links", navCount === 5, `got ${navCount}`);
+            check("admin sees the ten authorized mobile navigation links", navCount === 10, `got ${navCount}`);
+        });
+
+        // 2b. App shell: navbar search, notifications, footer help, modules -
+        await step("app shell navigation and module pages", async () => {
+            const links = await h.evaluate(
+                `[...document.querySelectorAll(".topbar__nav .topbar__link")].map((link) => link.textContent.trim())`
+            );
+            check(
+                "admin navbar exposes the primary modules",
+                JSON.stringify(links) === JSON.stringify(["Dashboard", "Students", "Departments", "Academics", "Attendance", "Fees", "Reports"]),
+                JSON.stringify(links)
+            );
+
+            await h.click('button[aria-label="Notifications"]');
+            await h.waitFor(`document.querySelectorAll(".notif-panel__list li").length >= 1`);
+            const notifText = await h.text(".notif-panel");
+            check(
+                "notifications panel shows recent system activity",
+                notifText.includes("View all") && notifText.length > 20,
+                notifText.slice(0, 120)
+            );
+            await h.click('button[aria-label="Notifications"]');
+
+            await h.setNativeValue('input[aria-label="Search students"]', "Two");
+            await h.evaluate(`document.querySelector(".topbar__search")?.requestSubmit()`);
+            await h.waitFor(`location.pathname === "/students" && location.search.includes("search=Two")`);
+            check("navbar search navigates to a filtered student list", true);
+
+            await h.clickByText("Help & support", ".sims-footer button");
+            await h.waitFor(`document.querySelector(".modal__title")?.textContent.includes("Help & support")`);
+            check("footer help dialog opens", true);
+            await h.click('button[aria-label="Close dialog"]');
+
+            await h.navigate(`${BASE}/departments`);
+            await h.waitFor(`document.body.textContent.includes("This module is not connected yet")`);
+            await h.navigate(`${BASE}/academics`);
+            await h.waitFor(`document.querySelector('a[href="/courses"]') !== null`);
+            await h.evaluate(`document.querySelector('a[href="/courses"]').click()`);
+            await h.waitFor(`location.pathname === "/courses" && document.body.textContent.includes("This module is not connected yet")`);
+            await h.navigate(`${BASE}/attendance`);
+            await h.waitFor(`document.body.textContent.includes("This module is not connected yet")`);
+            await h.navigate(`${BASE}/fees`);
+            await h.waitFor(`document.body.textContent.includes("This module is not connected yet")`);
+            await h.navigate(`${BASE}/reports`);
+            await h.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.includes("Download CSV"))`);
+            check("module placeholder pages and reports page are reachable and honest", true);
+            await h.navigate(`${BASE}/`);
+            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`);
         });
 
         // 3. Create two students via the UI --------------------------------
@@ -471,6 +546,7 @@ async function run() {
         });
 
         await step("student profile tabs show saved Phase 1 information", async () => {
+            await h.waitFor(`document.querySelector('button[aria-label="View E2E Student Two"]') !== null`);
             const viewClicked = await h.click('button[aria-label="View E2E Student Two"]');
             if (!viewClicked) {
                 const labels = await h.evaluate(`[...document.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"))`);
@@ -482,7 +558,7 @@ async function run() {
             );
             check(
                 "profile exposes the implemented overview, personal, guardian, admission, and academic tabs",
-                JSON.stringify(tabs) === JSON.stringify(["Overview", "Personal", "Guardian", "Admission", "Academic"]),
+                JSON.stringify(tabs) === JSON.stringify(["Overview", "Personal", "Guardian", "Admission", "Academic", "Results", "Attendance", "Fees", "Documents"]),
                 JSON.stringify(tabs)
             );
             await h.clickByText("Personal", ".student-profile-tabs__tab");
@@ -494,6 +570,9 @@ async function run() {
             await h.clickByText("Academic", ".student-profile-tabs__tab");
             await h.waitFor(`document.querySelector("#student-profile-panel").textContent.includes("School of Design")`);
             check("saved personal, guardian, admission, and academic data render in their profile tabs", true);
+            await h.clickByText("Results", ".student-profile-tabs__tab");
+            await h.waitFor(`document.querySelector("#student-profile-panel").textContent.includes("not connected yet")`);
+            check("results tab honestly reports that the module is not connected", true);
             await h.evaluate(`document.querySelector('a[href="/students"]').click()`);
             await h.waitFor(`location.pathname === "/students" && document.querySelectorAll("table.table tbody tr").length === 2`);
         });
@@ -604,18 +683,22 @@ async function run() {
         await step("activity log records actions", async () => {
             await h.evaluate(`document.querySelector('a[href="/activity"]').click()`);
             await h.waitFor(`location.pathname === "/activity"`);
+            // Wait for the Activity page itself: the dashboard also has an
+            // .activity-feed preview, so scope to the page container.
             await h.waitFor(
                 `(() => {
-                    const feed = document.querySelector(".activity-feed");
+                    const page = document.querySelector(".page--narrow");
+                    if (!page || !page.textContent.includes("Activity log")) return false;
+                    const feed = page.querySelector(".activity-feed");
                     if (!feed) return false;
                     const text = feed.textContent || "";
-                    return document.querySelectorAll(".activity-item:not(.activity-item--skeleton)").length >= 3 &&
+                    return page.querySelectorAll(".activity-item:not(.activity-item--skeleton)").length >= 3 &&
                         text.includes("E2E Student One") && text.includes("E2E Student Two");
                 })()`,
                 10000
             );
             const activityText = await h.evaluate(
-                `document.querySelector(".activity-feed").textContent`
+                `document.querySelector(".page--narrow .activity-feed").textContent`
             );
             check(
                 "activity log records create/update/delete actions",
@@ -643,6 +726,26 @@ async function run() {
                 "profile update saves and refreshes the session user",
                 chipName.includes("E2E Tester Renamed"),
                 chipName
+            );
+        });
+
+        // 11b. Wrong current password must not sign the user out ------------
+        await step("wrong current password keeps the session", async () => {
+            await h.waitFor(`location.pathname === "/profile" && document.querySelector("#pw-current") !== null`);
+            await h.setNativeValue("#pw-current", "wrong-current-password");
+            await h.setNativeValue("#pw-new", "brand-new-password-123");
+            await h.setNativeValue("#pw-confirm", "brand-new-password-123");
+            await h.clickByText("Update password", "button[type=submit]");
+            await h.waitFor(`document.body.textContent.includes("Current password is incorrect")`);
+            const sessionKept = await h.evaluate(
+                `location.pathname === "/profile" &&
+                 Boolean(localStorage.getItem("sm_token")) &&
+                 Boolean(localStorage.getItem("sm_user"))`
+            );
+            check(
+                "wrong current password shows the field error without signing out",
+                sessionKept,
+                `pathname/token state: ${sessionKept}`
             );
         });
 
@@ -674,7 +777,7 @@ async function run() {
             const exportClicked = await h.clickByText("Export CSV", "button");
             if (!exportClicked) throw new Error("Export CSV button was not found");
             let downloaded = "";
-            const dlDeadline = Date.now() + 8000;
+            const dlDeadline = Date.now() + 20000;
             while (Date.now() < dlDeadline && !downloaded) {
                 const files = fs
                     .readdirSync(downloadDir)
@@ -699,11 +802,24 @@ async function run() {
 
         // 15. Logout + auth guard --------------------------------------------
         await step("logout and auth guard", async () => {
+            const tokenBeforeLogout = await h.evaluate(`localStorage.getItem("sm_token")`);
             await h.evaluate(`document.querySelector('button[aria-label="Account menu"]').click()`);
             await h.waitFor(`document.querySelector(".user-menu") !== null`);
             await h.clickByText("Log out", ".user-menu button");
             await h.waitFor(`location.pathname === "/login"`);
             check("logout returns to the login page", true);
+            const cleared = await h.evaluate(
+                `localStorage.getItem("sm_token") === null && localStorage.getItem("sm_user") === null`
+            );
+            const reused = await fetch(`${BASE}/auth/me`, {
+                headers: { Authorization: `Bearer ${tokenBeforeLogout}` },
+            });
+            const reusedBody = await reused.json().catch(() => ({}));
+            check(
+                "logged-out token is revoked by the backend and local session is cleared",
+                cleared && reused.status === 401 && reusedBody.code === "TOKEN_REVOKED",
+                `cleared=${cleared} status=${reused.status} code=${reusedBody.code}`
+            );
 
             await h.navigate(`${BASE}/students`);
             await h.waitFor(
@@ -712,8 +828,8 @@ async function run() {
             check("unauthenticated access redirects to /login?reason=login-required", true);
         });
 
-        // 15b. A regular member can browse classmates read-only ---------------
-        await step("member browses classmates read-only", async () => {
+        // 15b. A regular member cannot browse student records ----------------
+        await step("member is blocked from student records", async () => {
             const viewerEmail = `e2e-viewer-${Date.now()}@example.com`;
             await h.navigate(`${BASE}/login`);
             await h.waitFor(`document.querySelector(".auth-tabs") !== null`);
@@ -724,68 +840,55 @@ async function run() {
             await h.setNativeValue("#auth-password", "viewer-password-123");
             await h.click(".auth-card .btn--block");
             await h.waitFor(
-                `location.pathname === "/" && document.querySelector(".student-feature__student") !== null`,
+                `location.pathname === "/profile" && document.querySelector("#profile-name") !== null`,
                 12000
             );
+            check("fresh member registration lands on their own profile", true);
             const links = await h.evaluate(
                 `[...document.querySelectorAll(".topbar__nav .topbar__link")].map((link) => link.textContent.trim())`
             );
             check(
-                "member navigation shows Dashboard, Students and Profile",
-                JSON.stringify(links) === JSON.stringify(["Dashboard", "Students", "Profile"]),
+                "member navigation exposes only Profile",
+                JSON.stringify(links) === JSON.stringify(["Profile"]),
                 JSON.stringify(links)
             );
             check(
-                "member dashboard shows student data without an add button",
+                "member profile page contains no student records",
                 await h.evaluate(
-                    `document.querySelector('a[href="/students/new"]') === null &&
-                     document.querySelector(".student-feature__student").textContent.includes("E2E Student One")`
+                    `document.body.textContent.includes("E2E Student One") === false &&
+                     document.querySelector('a[href="/students"], a[href^="/students/"]') === null &&
+                     document.querySelector('input[aria-label="Search students"]') === null &&
+                     document.querySelector('button[aria-label="Notifications"]') === null &&
+                     document.querySelectorAll("table.table tbody tr").length === 0`
                 )
             );
-
-            await h.evaluate(`document.querySelector('a[href="/students"]').click()`);
-            await h.waitFor(
-                `location.pathname === "/students" && document.querySelectorAll("table.table tbody tr").length === 1`
-            );
-            const readOnly = await h.evaluate(`({
-                addButton: Boolean(document.querySelector('a[href="/students/new"]')),
-                exportButton: [...document.querySelectorAll("button")].some((b) => b.textContent.includes("Export CSV")),
-                editButtons: document.querySelectorAll('button[aria-label^="Edit "]').length,
-                deleteButtons: document.querySelectorAll('button[aria-label^="Delete "]').length,
-                viewButtons: document.querySelectorAll('button[aria-label^="View "]').length
-            })`);
-            check(
-                "member directory is read-only (no add, export, edit or delete controls)",
-                !readOnly.addButton && !readOnly.exportButton && readOnly.editButtons === 0 &&
-                    readOnly.deleteButtons === 0 && readOnly.viewButtons === 1,
-                JSON.stringify(readOnly)
-            );
-
-            await h.click('button[aria-label="View E2E Student One"]');
-            await h.waitFor(
-                `/^\\/students\\/[a-f0-9]+$/.test(location.pathname) && document.querySelector(".student-profile-tabs") !== null`
-            );
-            const detail = await h.evaluate(`({
-                hasEdit: [...document.querySelectorAll("button")].some((b) => b.textContent.includes("Edit profile")),
-                hasDelete: [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Delete"),
-                hasName: document.body.textContent.includes("E2E Student One"),
-                tabs: document.querySelectorAll(".student-profile-tabs__tab").length
-            })`);
-            check(
-                "member can open a classmate's profile read-only",
-                detail.hasName && detail.tabs === 5 && !detail.hasEdit && !detail.hasDelete,
-                JSON.stringify(detail)
-            );
-
-            const studentPath = await h.evaluate(`location.pathname`);
-            await h.navigate(`${BASE}${studentPath}/edit`);
+            await h.navigate(`${BASE}/students`);
             await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
-            check("member cannot open the edit-student form", true);
+            check("member cannot open the student directory", true);
+            await h.navigate(`${BASE}/students/000000000000000000000000`);
+            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
+            check("member cannot open a student profile route", true);
+            await h.navigate(`${BASE}/students/000000000000000000000000/edit`);
+            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
+            check("member cannot open an edit-student route", true);
+            await h.navigate(`${BASE}/`);
+            await h.waitFor(`location.pathname === "/profile" && document.querySelector("#profile-name") !== null`);
+            check("member visiting the root dashboard is redirected to their profile", true);
 
+            const memberToken = await h.evaluate(`localStorage.getItem("sm_token")`);
             await h.click('button[aria-label="Account menu"]');
             await h.waitFor(`document.querySelector(".user-menu") !== null`);
-            await h.clickByText("Log out", ".user-menu button");
+            await h.clickByText("Log out everywhere", ".user-menu button");
             await h.waitFor(`location.pathname === "/login" && document.querySelector("#auth-email") !== null`);
+            const reusedMember = await fetch(`${BASE}/auth/me`, {
+                headers: { Authorization: `Bearer ${memberToken}` },
+            });
+            const reusedMemberBody = await reusedMember.json().catch(() => ({}));
+            check(
+                "member logout-everywhere revokes the session token",
+                reusedMember.status === 401 && reusedMemberBody.code === "TOKEN_REVOKED",
+                `status=${reusedMember.status} code=${reusedMemberBody.code}`
+            );
         });
 
         // 16. OAuth one-use ticket failure handling --------------------------

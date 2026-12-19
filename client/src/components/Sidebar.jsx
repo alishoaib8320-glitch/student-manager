@@ -1,28 +1,50 @@
 import { NavLink } from 'react-router-dom';
 import {
   Activity,
+  BookOpen,
+  Building2,
+  CalendarDays,
+  FileText,
   LayoutDashboard,
   UserRound,
   Users,
   GraduationCap,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-export const NAV_ITEMS = [
+/** Primary administrator navigation shown in the horizontal navbar. */
+export const PRIMARY_NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/students', label: 'Students', icon: GraduationCap },
+  { to: '/departments', label: 'Departments', icon: Building2 },
+  { to: '/academics', label: 'Academics', icon: BookOpen },
+  { to: '/attendance', label: 'Attendance', icon: CalendarDays },
+  { to: '/fees', label: 'Fees', icon: Wallet },
+  { to: '/reports', label: 'Reports', icon: FileText },
+];
+
+/** Full administrator navigation used by the mobile drawer. */
+export const NAV_ITEMS = [
+  ...PRIMARY_NAV_ITEMS,
   { to: '/activity', label: 'Activity', icon: Activity },
+  { to: '/users', label: 'Users', icon: Users },
   { to: '/profile', label: 'Profile', icon: UserRound },
 ];
 
-const ADMIN_ONLY_PATHS = new Set(['/activity']);
-const USERS_ITEM = { to: '/users', label: 'Users', icon: Users };
+const MEMBER_NAV_ITEMS = [{ to: '/profile', label: 'Profile', icon: UserRound }];
 
-/** Navigation links for a role. Members browse the directory read-only. */
+/** Mobile-drawer links for a role. Student data is administrator-only. */
 export function navItemsFor(role) {
-  if (role === 'admin') return [...NAV_ITEMS, USERS_ITEM];
-  return NAV_ITEMS.filter((item) => !ADMIN_ONLY_PATHS.has(item.to));
+  if (role === 'admin') return NAV_ITEMS;
+  return MEMBER_NAV_ITEMS;
+}
+
+/** Horizontal navbar links for a role. */
+export function primaryNavItemsFor(role) {
+  if (role === 'admin') return PRIMARY_NAV_ITEMS;
+  return MEMBER_NAV_ITEMS;
 }
 
 export default function Sidebar({ open, onClose }) {

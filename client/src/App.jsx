@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Outlet, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
@@ -16,6 +16,16 @@ const StudentFormPage = lazy(() => import('./pages/StudentFormPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const ActivityPage = lazy(() => import('./pages/ActivityPage'));
 const UsersPage = lazy(() => import('./pages/UsersPage'));
+const DepartmentsPage = lazy(() => import('./pages/DepartmentsPage'));
+const AcademicsPage = lazy(() => import('./pages/AcademicsPage'));
+const CoursesPage = lazy(() => import('./pages/CoursesPage'));
+const AcademicYearsPage = lazy(() => import('./pages/AcademicYearsPage'));
+const SemestersPage = lazy(() => import('./pages/SemestersPage'));
+const SubjectsPage = lazy(() => import('./pages/SubjectsPage'));
+const ResultsPage = lazy(() => import('./pages/ResultsPage'));
+const AttendancePage = lazy(() => import('./pages/AttendancePage'));
+const FeesPage = lazy(() => import('./pages/FeesPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
 const AccessDeniedPage = lazy(() => import('./pages/AccessDeniedPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
@@ -25,6 +35,13 @@ function RouteLoading() {
       <Spinner size={24} label="Loading page" />
     </div>
   );
+}
+
+/** Role-aware home: administrators see the dashboard; members see their profile. */
+function HomeRoute() {
+  const { user } = useAuth();
+  if (user?.role === 'admin') return <DashboardPage />;
+  return <Navigate to="/profile" replace />;
 }
 
 /** 404 route: render inside the app shell when signed in, bare otherwise. */
@@ -46,15 +63,26 @@ export default function App() {
 
                 <Route element={<ProtectedRoute />}>
                   <Route element={<Layout />}>
-                    <Route path="/" element={<DashboardPage />} />
-                    <Route path="/students" element={<StudentsPage />} />
-                    <Route path="/students/:id" element={<StudentDetailPage />} />
+                    <Route path="/" element={<HomeRoute />} />
                     <Route path="/profile" element={<ProfilePage />} />
+                    <Route path="/settings" element={<Navigate to="/profile" replace />} />
                     <Route path="/access-denied" element={<AccessDeniedPage />} />
 
                     <Route element={<ProtectedRoute requireAdmin />}>
+                      <Route path="/students" element={<StudentsPage />} />
+                      <Route path="/students/:id" element={<StudentDetailPage />} />
                       <Route path="/students/new" element={<StudentFormPage />} />
                       <Route path="/students/:id/edit" element={<StudentFormPage />} />
+                      <Route path="/departments" element={<DepartmentsPage />} />
+                      <Route path="/academics" element={<AcademicsPage />} />
+                      <Route path="/courses" element={<CoursesPage />} />
+                      <Route path="/academic-years" element={<AcademicYearsPage />} />
+                      <Route path="/semesters" element={<SemestersPage />} />
+                      <Route path="/subjects" element={<SubjectsPage />} />
+                      <Route path="/results" element={<ResultsPage />} />
+                      <Route path="/attendance" element={<AttendancePage />} />
+                      <Route path="/fees" element={<FeesPage />} />
+                      <Route path="/reports" element={<ReportsPage />} />
                       <Route path="/activity" element={<ActivityPage />} />
                       <Route path="/users" element={<UsersPage />} />
                     </Route>

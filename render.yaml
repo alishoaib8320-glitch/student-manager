@@ -1,0 +1,22 @@
+# Render Blueprint — single-origin deployment (API + built SPA from one service).
+# Secrets are prompted for at deploy time (sync: false) and are never stored in git.
+services:
+  - type: web
+    name: studenthub
+    runtime: node
+    buildCommand: npm install && npm install --prefix client && npm run build
+    startCommand: npm start
+    healthCheckPath: /test
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: JWT_SECRET
+        sync: false
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_EXPIRES_IN
+        value: 1h
+      - key: BCRYPT_ROUNDS
+        value: "10"

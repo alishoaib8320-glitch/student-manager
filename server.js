@@ -3,6 +3,7 @@ const path = require("path");
 const express = require("express");
 const mongoose = require("mongoose");
 const config = require("./config");
+const Session = require("./models/Session");
 
 const app = express();
 
@@ -127,6 +128,10 @@ async function start() {
     try {
         await mongoose.connect(config.mongoUri);
         console.log(`MongoDB connected (${mongoose.connection.name})`);
+        // Ensure the session revocation indexes (including the TTL cleanup
+        // index on expiresAt) exist before serving requests. This is a no-op
+        // when the indexes are already present.
+        await Session.createIndexes();
     } catch (err) {
         console.error("MongoDB connection failed:", err.message);
         console.error("Is MongoDB running? Check MONGO_URI in .env.");

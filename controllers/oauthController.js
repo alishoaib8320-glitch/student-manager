@@ -359,11 +359,14 @@ async function exchange(req, res) {
     if (!user) {
         return res.status(401).json({ message: "This account no longer exists.", code: "USER_NOT_FOUND" });
     }
+    if (user.disabledAt) {
+        return res.status(401).json({ message: "This account has been disabled.", code: "ACCOUNT_DISABLED" });
+    }
 
     res.setHeader("Cache-Control", "no-store");
     return res.status(200).json({
         message: `Signed in with ${item.provider === "google" ? "Google" : "GitHub"}.`,
-        token: signToken(user),
+        token: await signToken(user),
         user: toPublicUser(user),
     });
 }

@@ -57,6 +57,11 @@ router.post("/oauth/exchange", oauthLimiter, oauthController.exchange);
 // CURRENT USER - lets the client confirm its token is still valid
 router.get("/me", authMiddleware, authController.me);
 
+// LOGOUT - revoke the current session server-side (idempotent, no password)
+// LOGOUT ALL - revoke every session belonging to the signed-in user
+router.post("/logout", authMiddleware.logoutAuth, authController.logout);
+router.post("/logout-all", authMiddleware, authController.logoutAll);
+
 // PROFILE - change name/email on the signed-in account
 router.patch("/profile", authMiddleware, authController.updateProfile);
 

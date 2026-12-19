@@ -19,6 +19,7 @@ import Badge from '../components/Badge';
 import EmptyState from '../components/EmptyState';
 import ErrorState from '../components/ErrorState';
 import StudentFeature from '../components/StudentFeature';
+import ChartCard from '../components/ChartCard';
 
 function currentMonthKey() {
   const now = new Date();
@@ -124,79 +125,55 @@ export default function DashboardPage() {
       </section>
 
       <section className="dashboard__grid">
-        <div className="card">
-          <header className="card__header">
-            <div>
-              <h2 className="card__title">Grade distribution</h2>
-              <p className="card__subtitle">Students per grade level</p>
-            </div>
-          </header>
-          <div className="card__body">
-            {gradeDistribution.length ? (
-              <BarChart data={gradeDistribution} />
-            ) : (
-              <EmptyState
-                icon={GraduationCap}
-                title="No grades yet"
-                hint="Add students to see how they are distributed across grades."
-              />
-            )}
-          </div>
-        </div>
+        <ChartCard title="Grade distribution" subtitle="Students per grade level">
+          {gradeDistribution.length ? (
+            <BarChart data={gradeDistribution} />
+          ) : (
+            <EmptyState
+              icon={GraduationCap}
+              title="No grades yet"
+              hint="Add students to see how they are distributed across grades."
+            />
+          )}
+        </ChartCard>
 
-        <div className="card">
-          <header className="card__header">
-            <div>
-              <h2 className="card__title">Students added</h2>
-              <p className="card__subtitle">Last 6 months</p>
-            </div>
-          </header>
-          <div className="card__body">
-            {monthlyAdds.length ? (
-              <LineChart data={monthlyAdds} />
-            ) : (
-              <EmptyState
-                icon={CalendarPlus}
-                title="No monthly data"
-                hint="New students will be charted here over time."
-              />
-            )}
-          </div>
-        </div>
+        <ChartCard title="Students added" subtitle="Monthly admissions — last 6 months">
+          {monthlyAdds.length ? (
+            <LineChart data={monthlyAdds} />
+          ) : (
+            <EmptyState
+              icon={CalendarPlus}
+              title="No monthly data"
+              hint="New students will be charted here over time."
+            />
+          )}
+        </ChartCard>
       </section>
 
       <section className="dashboard__grid dashboard__grid--secondary">
-        <div className="card">
-          <header className="card__header">
-            <div>
-              <h2 className="card__title">Age distribution</h2>
-              <p className="card__subtitle">How ages group across your students</p>
-            </div>
-          </header>
-          <div className="card__body">
-            {ageDistribution.length ? (
-              <ul className="age-dist">
-                {ageDistribution.map((bucket) => {
-                  const total = ageDistribution.reduce((sum, b) => sum + (b.count || 0), 0) || 1;
-                  const pct = Math.round(((bucket.count || 0) / total) * 100);
-                  return (
-                    <li className="age-dist__row" key={bucket.label}>
-                      <span className="age-dist__label">{bucket.label}</span>
-                      <span className="age-dist__bar" aria-hidden="true">
-                        <span className="age-dist__fill" style={{ width: `${pct}%` }} />
-                      </span>
-                      <span className="age-dist__count">
-                        {bucket.count} <span className="age-dist__pct">({pct}%)</span>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <EmptyState icon={Ruler} title="No age data" hint="Age buckets appear once students exist." />
-            )}
-          </div>
-        </div>
+        <ChartCard title="Age distribution" subtitle="How ages group across your students">
+          {ageDistribution.length ? (
+            <ul className="age-dist">
+              {ageDistribution.map((bucket) => {
+                const total = ageDistribution.reduce((sum, b) => sum + (b.count || 0), 0) || 1;
+                const pct = Math.round(((bucket.count || 0) / total) * 100);
+                return (
+                  <li className="age-dist__row" key={bucket.label}>
+                    <span className="age-dist__label">{bucket.label}</span>
+                    <span className="age-dist__bar" aria-hidden="true">
+                      <span className="age-dist__fill" style={{ width: `${pct}%` }} />
+                    </span>
+                    <span className="age-dist__count">
+                      {bucket.count} <span className="age-dist__pct">({pct}%)</span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <EmptyState icon={Ruler} title="No age data" hint="Age buckets appear once students exist." />
+          )}
+        </ChartCard>
 
         <div className="card">
           <header className="card__header">
@@ -254,28 +231,51 @@ export default function DashboardPage() {
       </section>
 
       {isAdmin ? (
-        <section className="card">
-          <header className="card__header">
-            <div>
-              <h2 className="card__title">Recent activity</h2>
-              <p className="card__subtitle">Latest actions across the system</p>
+        <>
+          <section className="card">
+            <header className="card__header">
+              <div>
+                <h2 className="card__title">Recent activity</h2>
+                <p className="card__subtitle">Latest actions across the system</p>
+              </div>
+              <Link className="card__link" to="/activity">
+                View all
+              </Link>
+            </header>
+            <div className="card__body">
+              {recentActivity.length ? (
+                <ActivityFeed items={recentActivity} />
+              ) : (
+                <EmptyState
+                  icon={CalendarPlus}
+                  title="No activity yet"
+                  hint="Actions like logins and student changes will show up here."
+                />
+              )}
             </div>
-            <Link className="card__link" to="/activity">
-              View all
-            </Link>
-          </header>
-          <div className="card__body">
-            {recentActivity.length ? (
-              <ActivityFeed items={recentActivity} />
-            ) : (
-              <EmptyState
-                icon={CalendarPlus}
-                title="No activity yet"
-                hint="Actions like logins and student changes will show up here."
-              />
-            )}
-          </div>
-        </section>
+          </section>
+
+          <section className="card">
+            <header className="card__header">
+              <div>
+                <h2 className="card__title">Attendance &amp; fees</h2>
+                <p className="card__subtitle">These modules are not connected yet</p>
+              </div>
+              <Badge tone="warning">Not connected yet</Badge>
+            </header>
+            <div className="card__body">
+              <p className="card__subtitle" style={{ marginTop: 0 }}>
+                Attendance tracking and fee collection have no backend module yet, so no figures are
+                shown here. Open a module page to see its current status.
+              </p>
+              <div className="dash-modules__links" style={{ marginTop: 12 }}>
+                <Link className="btn btn--secondary" to="/attendance">Open attendance</Link>
+                <Link className="btn btn--secondary" to="/fees">Open fees</Link>
+                <Link className="btn btn--secondary" to="/reports">Open reports</Link>
+              </div>
+            </div>
+          </section>
+        </>
       ) : null}
     </div>
   );

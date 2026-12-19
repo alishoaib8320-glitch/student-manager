@@ -54,10 +54,9 @@ npm start           # http://localhost:8000
 
 Open the app, choose **Register**, and create the first account. Accounts are
 registered with the `user` role - the API never accepts a role from the
-client. Every signed-in account can browse the student directory and view
-student profiles in read-only mode; only `admin` accounts can add, edit,
-delete, or export records, or open the activity log and Users page. In
-MongoDB, promote an account with
+client. Student records, profiles, grade filters, dashboard analytics and CSV
+export are administrator-only; a signed-in member can manage only their own
+account (profile name/email and password). In MongoDB, promote an account with
 `db.users.updateOne({ email: "you@example.com" }, { $set: { role: "admin" } })`
 (then refresh the app).
 
@@ -68,7 +67,18 @@ MongoDB, promote an account with
 - `POST /auth/login` verifies the password and returns a token.
 - The SPA stores the token in `localStorage` (`sm_token`) and sends it as
   `Authorization: Bearer <token>` on every request.
-- Any `401` clears the session and redirects to `/login?reason=expired`.
+- Session `401`s (`AUTH_REQUIRED`, `TOKEN_EXPIRED`, `TOKEN_INVALID`,
+  `TOKEN_REVOKED`, `ACCOUNT_DISABLED`, `USER_NOT_FOUND`) clear the session and
+  redirect to `/login?reason=expired`. Domain `401`s such as `BAD_PASSWORD`
+  (wrong current password) are shown on the page instead and do not sign the
+  user out. A `403 FORBIDDEN` response redirects to `/access-denied`.
+- Every issued token is backed by a server-side session record (only the
+  SHA-256 hash of the token's random `sid` is stored, with a TTL index on its
+  expiry). `POST /auth/logout` revokes the current session without asking for
+  the password again, `POST /auth/logout-all` revokes all of the signed-in
+  user's sessions, and changing a password revokes that account's other
+  sessions. Revoked-session tokens are rejected by the auth middleware even
+  if they are replayed directly against the API.
 - `GET /auth/me` validates the current session on app load.
 - Auth endpoints are rate limited (see `.env.example`).
 - Passwords are never returned by the API (`select: false` + explicit
@@ -85,19 +95,26 @@ e.g. `RATE_LIMITED`, `EMAIL_TAKEN`, `TOKEN_EXPIRED`, `FORBIDDEN`).
 | `POST`   | `/auth/register`       | No    | Create account → `{ token, user }`                 |
 | `POST`   | `/auth/login`          | No    | Log in → `{ token, user }`                         |
 | `GET`    | `/auth/me`             | Yes   | Current user                                       |
+| `POST`   | `/auth/logout`         | Yes   | Revoke the current session (idempotent, no password needed) |
+| `POST`   | `/auth/logout-all`     | Yes   | Revoke all sessions belonging to the signed-in user |
 | `PATCH`  | `/auth/profile`        | Yes   | Update name/email                                  |
 | `PATCH`  | `/auth/password`       | Yes   | Change password (needs `currentPassword`)          |
 | `GET`    | `/auth/users`          | Admin | List accounts                                      |
-| `GET`    | `/students`            | Yes   | List: `?search=&grade=&sortBy=name|age|createdAt&order=asc|desc&page=&limit=` → `{ students, pagination }` |
-| `POST`   | `/students`            | Yes   | Create required `name`, `age`, `grade` plus optional profile blocks |
-| `GET`    | `/students/grades`     | Yes   | Distinct grades (filter dropdown)                  |
-| `GET`    | `/students/export`     | Yes   | CSV download (supports `search`/`grade`)           |
-| `GET`    | `/students/:id`        | Yes   | Read one                                           |
-| `PUT`    | `/students/:id`        | Yes   | Partial update                                     |
-| `DELETE` | `/students/:id`        | Yes   | Delete                                             |
-| `GET`    | `/stats/dashboard`     | Yes   | Totals, grade/age distribution, monthly adds, recent students & activity |
-| `GET`    | `/activity`            | Yes   | Paginated activity log                             |
+| `GET`    | `/students`            | Admin | List: `?search=&grade=&sortBy=name|age|createdAt&order=asc|desc&page=&limit=` → `{ students, pagination }` |
+| `POST`   | `/students`            | Admin | Create required `name`, `age`, `grade` plus optional profile blocks |
+| `GET`    | `/students/grades`     | Admin | Distinct grades (filter dropdown)                  |
+| `GET`    | `/students/export`     | Admin | CSV download (supports `search`/`grade`)           |
+| `GET`    | `/students/:id`        | Admin | Read one                                           |
+| `PUT`    | `/students/:id`        | Admin | Partial update                                     |
+| `DELETE` | `/students/:id`        | Admin | Delete                                             |
+| `GET`    | `/stats/dashboard`     | Admin | Totals, grade/age distribution, monthly adds, recent students & activity |
+| `GET`    | `/activity`            | Admin | Paginated activity log                             |
 | `GET`    | `/test`                | No    | Health check                                       |
+
+`Admin` routes require a bearer token for an account whose current database
+role is `admin`; unauthenticated requests get `401`, and non-admin members get
+`403 FORBIDDEN`. Registration and login return only the public account record,
+never student data.
 
 Example:
 
@@ -107,7 +124,7 @@ curl -X POST http://localhost:8000/auth/login \
   -d '{"email":"you@example.com","password":"your-password"}'
 
 curl "http://localhost:8000/students?search=ali&sortBy=name&order=asc" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer <admin-token>"
 ```
 
 ## Phase 1 student profiles
@@ -137,11 +154,16 @@ npm test
 ```
 
 `scripts/smoke-test.js` starts the real server against a throwaway
-`student_manager_smoke` database on port 8099, runs 117 checks (auth, Google/GitHub
+`student_manager_smoke` database on port 8099, runs 152 checks (auth, Google/GitHub
 OAuth callback flows, Phase 1 student profiles and validation, rate limiting,
 CRUD, search/sort/pagination, CSV export, dashboard stats, activity log,
-profile/password changes, role checks), then drops the database. MongoDB must
-be running.
+profile/password changes, role checks, the privacy rules: registration
+response shape, unauthenticated/member/faculty/student/demoted-admin denial for
+student records and dashboard analytics, and admin access to complete
+profiles, plus session management: logout without a password, backend
+revocation of logged-out tokens, logout-all isolation between users,
+password-change revocation of other sessions, and disabled/deleted account
+rejection), then drops the database. MongoDB must be running.
 
 ### Browser end-to-end test (optional)
 
@@ -157,11 +179,17 @@ your real data is untouched). It clicks through the real UI: register/login,
 dashboard, student create/search/sort/edit/delete with confirmation dialog,
 activity log, profile update, dark mode persistence, CSV download, logout,
 auth-guard redirects, the SPA 404 page, and asserts zero console errors -
-47 checks in total, including OAuth UI/error handling, student profile
-form/tabs, read-only member access (a fresh registration can browse classmates
-and open their profiles but sees no add/export/edit/delete controls, and is
-redirected from admin-only pages until an administrator promotes it), the
-recent-student carousel, and real-record navigation. Start the API first:
+62 checks in total, including OAuth UI/error handling, student profile
+form/tabs, member privacy enforcement (a fresh registration lands on its own
+profile, sees only Profile navigation, has no student records or directory
+links, is redirected from student/dashboard/activity/users routes, and an
+administrator must be promoted in the database before admin access works), a
+wrong-current-password check (field error shown, session kept), backend
+revocation of logged-out tokens (a replayed token is rejected), logout
+everywhere, the redesigned app shell (permission-based navbar modules,
+working student search, notifications from recent activity, footer help, and
+honestly-labelled placeholder module pages), the recent-student carousel,
+and real-record navigation. Start the API first:
 
 ```bash
 PORT=8124 MONGO_URI=mongodb://127.0.0.1:27017/student_manager_e2e \
@@ -216,15 +244,25 @@ password; they continue to sign in through their provider.
 
 ## Security notes
 
-- JWTs are HS256-signed and verified with the same configured secret.
-- Reading vs writing student records is enforced on the server: any signed-in
-  member can list students, load grade filters and open a student profile
-  (read-only), while creating, updating, deleting, CSV export, the activity
-  log, the user list and activity data on the dashboard are administrator-only
-  (401 unauthenticated, 403 non-admin). Write/privileged routes re-read the
-  user's role from the database on every request, so a demoted account loses
-  admin access immediately even with a still-valid token (covered by tests).
-  Non-admin dashboard responses omit the activity feed.
+- JWTs are HS256-signed and verified with the same configured secret. Each
+  token also carries a random session id backed by a `sessions` record that
+  stores only the SHA-256 hash of that id (TTL-deleted at JWT expiry). The
+  auth middleware verifies the session, the account's existence and disabled
+  state, and the current database role on every request, so logged-out,
+  revoked, deleted-account and disabled-account tokens are rejected even
+  when replayed directly. Logout revokes server-side; password changes
+  revoke the account's other sessions.
+- Student data is enforced administrator-only on the server: listing,
+  searching, grade filters, reading full profiles (personal, guardian,
+  admission and academic sections), creating, updating, deleting, CSV export,
+  dashboard analytics and the activity log all require the current database
+  role `admin` (401 unauthenticated, 403 non-admin). The `requireRole`
+  middleware re-reads the user's role from the database on every request, so a
+  demoted account loses access immediately even with a still-valid JWT
+  (covered by tests).
+- Registration and login return only the public account record plus a token;
+  they never include student records. Members can read and update only their
+  own account (`/auth/me`, profile, password).
 - The `role` claim is never read from the client: registration defaults to
   `user`, profile updates cannot change it, and OAuth exchanges assign the
   least-privilege role.
@@ -242,4 +280,4 @@ password; they continue to sign in through their provider.
 
 See `git log` - the baseline commit is the original plain HTML/CSS/JS
 version; the MERN rewrite was built on top of it incrementally, keeping the
-35 original API checks green throughout (now 117).
+35 original API checks green throughout (now 152).

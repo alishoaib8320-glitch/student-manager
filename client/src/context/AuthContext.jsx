@@ -52,9 +52,32 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
 
-  const logout = useCallback(() => {
-    api.clearSession();
-    setUser(null);
+  // Revoke the session on the server first (no password prompt), then clear
+  // local state. Even if the server call fails (expired/revoked/network), the
+  // local session is always cleared so the UI lands on the login page.
+  const logout = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch {
+      // Local cleanup below still applies; an expired or already-revoked
+      // token needs no further server action.
+    } finally {
+      api.clearSession();
+      setUser(null);
+      setStatus('ready');
+    }
+  }, []);
+
+  const logoutAll = useCallback(async () => {
+    try {
+      await api.logoutAll();
+    } catch {
+      // Local cleanup below still applies.
+    } finally {
+      api.clearSession();
+      setUser(null);
+      setStatus('ready');
+    }
   }, []);
 
   const updateProfile = useCallback(async (fields) => {
@@ -75,9 +98,10 @@ export function AuthProvider({ children }) {
       register,
       completeOAuth,
       logout,
+      logoutAll,
       updateProfile,
     }),
-    [user, status, login, register, completeOAuth, logout, updateProfile]
+    [user, status, login, register, completeOAuth, logout, logoutAll, updateProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

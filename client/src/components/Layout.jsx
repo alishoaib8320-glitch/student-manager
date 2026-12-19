@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
+import Footer from './Footer';
 import { getToken } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
@@ -26,10 +27,7 @@ export default function Layout() {
         <main className="app-content" id="main-content">
           <Outlet />
         </main>
-        <footer className="app-footer">
-          <span>StudentHub</span>
-          <span>College information system</span>
-        </footer>
+        <Footer />
       </div>
     </div>
   );

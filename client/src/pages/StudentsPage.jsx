@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowUp,
@@ -7,7 +7,6 @@ import {
   Eye,
   Pencil,
   Plus,
-  Search,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -19,11 +18,17 @@ import EmptyState from '../components/EmptyState';
 import ErrorState from '../components/ErrorState';
 import Pagination from '../components/Pagination';
 import Badge from '../components/Badge';
+import PageHeader from '../components/PageHeader';
+import SearchBar from '../components/SearchBar';
+import FilterDropdown from '../components/FilterDropdown';
+import StatusBadge from '../components/StatusBadge';
 
 const COLUMNS = [
   { key: 'studentId', label: 'Student ID', sortable: false },
   { key: 'name', label: 'Name', sortable: true },
+  { key: 'email', label: 'Email', sortable: false },
   { key: 'department', label: 'Department / course', sortable: false },
+  { key: 'academicYear', label: 'Academic year', sortable: false },
   { key: 'age', label: 'Age', sortable: true },
   { key: 'grade', label: 'Grade', sortable: false },
   { key: 'status', label: 'Status', sortable: false },
@@ -44,7 +49,7 @@ function TableSkeleton({ rows = 6 }) {
         <tbody>
           {Array.from({ length: rows }).map((_, i) => (
             <tr key={i}>
-              {[38, 60, 72, 22, 38, 48, 56, 76].map((width, column) => (
+              {[38, 54, 72, 60, 48, 30, 38, 44, 52, 64].map((width, column) => (
                 <td key={column}>
                   <span className="skeleton skeleton--line" style={{ width: `${width}%` }} />
                 </td>
@@ -59,12 +64,13 @@ function TableSkeleton({ rows = 6 }) {
 
 export default function StudentsPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const { pushToast } = useToast();
   const isAdmin = user?.role === 'admin';
 
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
+  const [debouncedSearch, setDebouncedSearch] = useState(() => searchParams.get('search') || '');
   const [grade, setGrade] = useState('');
   const [sortBy, setSortBy] = useState('createdAt');
   const [order, setOrder] = useState('desc');
@@ -86,6 +92,11 @@ export default function StudentsPage() {
     const t = setTimeout(() => setDebouncedSearch(search.trim()), 300);
     return () => clearTimeout(t);
   }, [search]);
+
+  // Keep the toolbar in sync with navbar searches (?search=...) and links.
+  useEffect(() => {
+    setSearch(searchParams.get('search') || '');
+  }, [searchParams]);
 
   // Reset page when filters change
   useEffect(() => {
@@ -153,7 +164,8 @@ export default function StudentsPage() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      // Revoke lazily so the browser has time to start the download.
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
       pushToast('Students exported as CSV.', 'success');
     } catch (err) {
       pushToast(err?.message || 'Export failed.', 'error');
@@ -194,56 +206,53 @@ export default function StudentsPage() {
 
   return (
     <div className="page">
-      {isAdmin ? (
-        <div className="page__actions">
-          <button
-            type="button"
-            className="btn btn--secondary"
-            onClick={handleExport}
-            disabled={exporting || loading}
-            aria-busy={exporting || undefined}
-          >
-            <Download size={15} aria-hidden="true" />
-            {exporting ? 'Exporting…' : 'Export CSV'}
-          </button>
-          <Link to="/students/new" className="btn btn--primary">
-            <Plus size={15} aria-hidden="true" />
-            Add Student
-          </Link>
-        </div>
-      ) : null}
+      <PageHeader
+        eyebrow="Student registry"
+        title="Students"
+        description="Search, filter and manage student records. Exports use the current search and grade filter."
+        actions={
+          isAdmin ? (
+            <>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={handleExport}
+                disabled={exporting || loading}
+                aria-busy={exporting || undefined}
+              >
+                <Download size={15} aria-hidden="true" />
+                {exporting ? 'Exporting…' : 'Export CSV'}
+              </button>
+              <Link to="/students/new" className="btn btn--primary">
+                <Plus size={15} aria-hidden="true" />
+                Add Student
+              </Link>
+            </>
+          ) : undefined
+        }
+      />
 
       <div className="card card--flush">
         <div className="toolbar">
-          <div className="toolbar__search">
-            <Search size={15} aria-hidden="true" />
-            <input
-              className="input toolbar__input"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name or student ID…"
-              aria-label="Search students by name or ID"
-            />
-          </div>
-          <div className="toolbar__filter">
-            <label className="sr-only" htmlFor="grade-filter">
-              Filter by grade
-            </label>
-            <select
-              id="grade-filter"
-              className="input select"
-              value={grade}
-              onChange={(e) => setGrade(e.target.value)}
-            >
-              <option value="">All grades</option>
-              {grades.map((g) => (
-                <option key={g} value={g}>
-                  Grade {g}
-                </option>
-              ))}
-            </select>
-          </div>
+          <SearchBar
+            label="Search students by name or ID"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search name or student ID…"
+          />
+          <FilterDropdown
+            id="grade-filter"
+            label="Filter by grade"
+            value={grade}
+            onChange={(e) => setGrade(e.target.value)}
+          >
+            <option value="">All grades</option>
+            {grades.map((g) => (
+              <option key={g} value={g}>
+                Grade {g}
+              </option>
+            ))}
+          </FilterDropdown>
         </div>
 
         {error ? (
@@ -329,13 +338,13 @@ export default function StudentsPage() {
                       <td>
                         <span className="table__name">{student.name}</span>
                       </td>
+                      <td className="table__muted">{student.personalInfo?.email || '—'}</td>
                       <td>{student.academicInfo?.department || student.academicInfo?.course || '—'}</td>
+                      <td>{student.academicInfo?.academicYear || '—'}</td>
                       <td>{student.age}</td>
                       <td><Badge tone="accent">Grade {student.grade}</Badge></td>
                       <td>
-                        <Badge tone={student.admissionInfo?.enrollmentStatus === 'active' ? 'success' : 'neutral'}>
-                          {student.admissionInfo?.enrollmentStatus?.replaceAll('_', ' ') || 'Not set'}
-                        </Badge>
+                        <StatusBadge status={student.admissionInfo?.enrollmentStatus} />
                       </td>
                       <td className="table__muted">{formatDate(student.createdAt)}</td>
                       <td>

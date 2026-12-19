@@ -1,10 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Calendar, Clock, Pencil, Trash2, UserRound } from 'lucide-react';
+import {
+  ArrowLeft,
+  Award,
+  Calendar,
+  CalendarCheck,
+  Clock,
+  CreditCard,
+  FolderOpen,
+  Pencil,
+  Trash2,
+  UserRound,
+} from 'lucide-react';
 import { deleteStudent, getStudent } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Badge from '../components/Badge';
+import StatusBadge from '../components/StatusBadge';
 import ConfirmDialog from '../components/ConfirmDialog';
 import ErrorState from '../components/ErrorState';
 import EmptyState from '../components/EmptyState';
@@ -15,7 +27,34 @@ const PROFILE_TABS = [
   { id: 'guardian', label: 'Guardian' },
   { id: 'admission', label: 'Admission' },
   { id: 'academic', label: 'Academic' },
+  { id: 'results', label: 'Results' },
+  { id: 'attendance', label: 'Attendance' },
+  { id: 'fees', label: 'Fees' },
+  { id: 'documents', label: 'Documents' },
 ];
+
+const PLACEHOLDER_TABS = {
+  results: {
+    icon: Award,
+    title: 'Results are not connected yet',
+    hint: 'Semester results, marks, SGPA and CGPA will appear here once the results module is connected. No result data is stored for this student yet.',
+  },
+  attendance: {
+    icon: CalendarCheck,
+    title: 'Attendance is not connected yet',
+    hint: 'Attendance records will appear here once the attendance module is connected. No attendance data is stored for this student yet.',
+  },
+  fees: {
+    icon: CreditCard,
+    title: 'Fee details are not connected yet',
+    hint: 'Fee records will appear here once the fees module is connected. No fee data is stored for this student yet.',
+  },
+  documents: {
+    icon: FolderOpen,
+    title: 'Documents are not connected yet',
+    hint: 'Uploaded documents will appear here once the documents module is connected. No documents are stored for this student yet.',
+  },
+};
 
 function formatDateTime(iso) {
   if (!iso) return '—';
@@ -227,7 +266,7 @@ export default function StudentDetailPage() {
             <div className="detail-hero__badges">
               <Badge tone="accent">Grade {student.grade}</Badge>
               <Badge tone="neutral">Age {student.age}</Badge>
-              {admission.enrollmentStatus ? <Badge tone={admission.enrollmentStatus === 'active' ? 'success' : 'info'}>{admission.enrollmentStatus.replaceAll('_', ' ')}</Badge> : null}
+              {admission.enrollmentStatus ? <StatusBadge status={admission.enrollmentStatus} /> : null}
             </div>
           </div>
           {isAdmin ? (
@@ -279,7 +318,17 @@ export default function StudentDetailPage() {
               <span>{String(PROFILE_TABS.findIndex((tab) => tab.id === activeTab) + 1).padStart(2, '0')}</span>
               <h3>{PROFILE_TABS.find((tab) => tab.id === activeTab)?.label} information</h3>
             </div>
-            <ProfileFields fields={tabFields[activeTab]} />
+            {PLACEHOLDER_TABS[activeTab] ? (
+              <div className="profile-placeholder-panel">
+                <EmptyState
+                  icon={PLACEHOLDER_TABS[activeTab].icon}
+                  title={PLACEHOLDER_TABS[activeTab].title}
+                  hint={PLACEHOLDER_TABS[activeTab].hint}
+                />
+              </div>
+            ) : (
+              <ProfileFields fields={tabFields[activeTab]} />
+            )}
           </div>
         </div>
       </section>

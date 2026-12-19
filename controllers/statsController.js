@@ -36,8 +36,6 @@ function monthKeys(start) {
 async function dashboard(req, res, next) {
     try {
         const windowStart = startOfWindow();
-        // req.user.role was refreshed from the database by requireRole().
-        const isAdmin = req.user && req.user.role === "admin";
 
         const [
             totalStudents,
@@ -83,9 +81,8 @@ async function dashboard(req, res, next) {
                 },
             ]),
             Student.find().sort({ createdAt: -1 }).limit(5),
-            // The activity feed is an administrator-only view; members get an
-            // empty list instead of details about who changed what.
-            isAdmin ? Activity.find().sort({ createdAt: -1 }).limit(8) : Promise.resolve([]),
+            // The dashboard route is administrator-only (requireRole("admin")).
+            Activity.find().sort({ createdAt: -1 }).limit(8),
         ]);
 
         const countsByAgeLabel = new Map(ageGroups.map((row) => [row._id, row.count]));
