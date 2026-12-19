@@ -134,12 +134,16 @@ async function start() {
         await Session.createIndexes();
     } catch (err) {
         console.error("MongoDB connection failed:", err.message);
-        console.error("Is MongoDB running? Check MONGO_URI in .env.");
+        console.error(
+            "Check that MONGO_URI (or MONGODB_URI) is set to a reachable MongoDB connection string. " +
+            "On Render that means your Atlas mongodb+srv:// URI, with Atlas Network Access allowing 0.0.0.0/0."
+        );
+        console.error("Exiting with status 1.");
         process.exit(1);
     }
 
-    const server = app.listen(config.port, () => {
-        console.log(`Server is running on http://localhost:${config.port}`);
+    const server = app.listen(config.port, "0.0.0.0", () => {
+        console.log(`Server is running on port ${config.port} (0.0.0.0)`);
 
         if (fs.existsSync(clientIndex)) {
             console.log("Serving the React app from client/dist");
@@ -148,6 +152,12 @@ async function start() {
                 "No client build found - run `npm run build` (or `npm run dev:client`) for the UI."
             );
         }
+    });
+
+    server.on("error", (err) => {
+        console.error("Server failed to listen:", err.message);
+        console.error("Exiting with status 1.");
+        process.exit(1);
     });
 
     const shutdown = (signal) => {

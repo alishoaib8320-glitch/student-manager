@@ -21,10 +21,12 @@ const isProduction = process.env.NODE_ENV === "production";
 let jwtSecret = process.env.JWT_SECRET;
 if (!jwtSecret) {
     if (isProduction) {
-        throw new Error(
-            "JWT_SECRET must be set when NODE_ENV=production. " +
+        console.error(
+            "[config] FATAL: JWT_SECRET is not set. Refusing to start in production without it. " +
+            "Set JWT_SECRET in the hosting platform's environment settings. " +
             "Generate one with: node -e \"console.log(require('crypto').randomBytes(48).toString('hex'))\""
         );
+        throw new Error("JWT_SECRET must be set when NODE_ENV=production.");
     }
 
     jwtSecret = "dev-only-insecure-jwt-secret-change-me";
@@ -46,6 +48,22 @@ const clientOrigins = (process.env.CLIENT_ORIGIN || "")
     .map((origin) => origin.trim())
     .filter(Boolean);
 const port = Number(process.env.PORT) || 8000;
+
+// Accept MONGO_URI (canonical) or MONGODB_URI (the name many hosts/docs use).
+// In production there is no localhost fallback: fail fast with a clear
+// message instead of timing out against 127.0.0.1 on the hosting platform.
+const mongoUri =
+    process.env.MONGO_URI ||
+    process.env.MONGODB_URI ||
+    (isProduction ? "" : "mongodb://127.0.0.1:27017/mydatabase");
+
+if (!mongoUri) {
+    console.error(
+        "[config] FATAL: MONGO_URI (or MONGODB_URI) is not set. Refusing to start in production. " +
+        "Set it in the hosting platform's environment settings to your MongoDB Atlas connection string (mongodb+srv://...)."
+    );
+    throw new Error("MONGO_URI (or MONGODB_URI) must be set when NODE_ENV=production.");
+}
 const oauthApiBaseUrl = (process.env.OAUTH_API_BASE_URL || (!isProduction ? `http://localhost:${port}` : ""))
     .replace(/\/+$/, "");
 const oauthClientUrl = (process.env.OAUTH_CLIENT_URL || (!isProduction ? "http://localhost:5173" : ""))
@@ -68,7 +86,7 @@ function oauthProvider(prefix, provider) {
 module.exports = {
     isProduction,
     port,
-    mongoUri: process.env.MONGO_URI || "mongodb://127.0.0.1:27017/mydatabase",
+    mongoUri,
     jwt: {
         secret: jwtSecret,
         expiresIn: process.env.JWT_EXPIRES_IN || "1h",
