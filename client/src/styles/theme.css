@@ -441,30 +441,31 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 }
 
 /* Shader-synced card layer ---------------------------------------------- */
-/* Card surfaces share the background palette (indigo -> blue -> violet) and
-   respond to the pointer with a CSS 3D tilt, a cursor spotlight and lift. */
+/* Card surfaces share the background palette (deep teal -> emerald -> deep
+   cyan) and respond to the pointer with a CSS 3D tilt, a cursor spotlight
+   and lift. */
 :root {
-  --shader-indigo: #4f46e5;
-  --shader-blue: #2563eb;
-  --shader-violet: #7c3aed;
-  --card-accent: var(--shader-indigo);
+  --shader-teal: #0f766e;
+  --shader-emerald: #047857;
+  --shader-cyan: #0e7490;
+  --card-accent: var(--shader-teal);
 }
 
 /* Alternating accents keep card grids visually tied to the shader gradient. */
 .stat-grid > .stat-card:nth-child(3n + 2),
 .module-grid > .module-card:nth-child(3n + 2),
 .dashboard__grid > .card:nth-child(2n) {
-  --card-accent: var(--shader-blue);
+  --card-accent: var(--shader-emerald);
 }
 
 .stat-grid > .stat-card:nth-child(3n),
 .module-grid > .module-card:nth-child(3n),
 .dashboard__grid > .card:nth-child(2n + 1) {
-  --card-accent: var(--shader-violet);
+  --card-accent: var(--shader-cyan);
 }
 
 /* Data cards are fully opaque: a solid shader-tinted surface (no see-through
-   translucency), blended diagonally from the card accent toward violet. */
+   translucency), blended diagonally from the card accent toward deep cyan. */
 .card,
 .stat-card,
 .auth-card,
@@ -475,7 +476,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   background: linear-gradient(
     135deg,
     color-mix(in srgb, var(--card-accent) var(--card-tint), var(--card-base)),
-    color-mix(in srgb, var(--shader-violet) calc(var(--card-tint) - 4%), var(--card-base))
+    color-mix(in srgb, var(--shader-cyan) calc(var(--card-tint) - 4%), var(--card-base))
   );
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -539,7 +540,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   border-color: color-mix(in srgb, var(--card-accent) 55%, var(--border));
   box-shadow:
     0 18px 40px -22px color-mix(in srgb, var(--card-accent) 65%, transparent),
-    0 8px 20px -14px color-mix(in srgb, var(--shader-violet) 45%, transparent),
+    0 8px 20px -14px color-mix(in srgb, var(--shader-cyan) 45%, transparent),
     var(--shadow-card);
 }
 
@@ -561,14 +562,14 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 .profile-summary,
 .table th,
 .auth-tabs {
-  background: color-mix(in srgb, var(--card-accent, var(--shader-indigo)) 12%, var(--surface-2));
+  background: color-mix(in srgb, var(--card-accent, var(--shader-teal)) 12%, var(--surface-2));
 }
 
 /* Header and footer bookend the layout in the same solid shader gradient the
    data cards are tinted from, so the whole shell reads as one palette. */
 .topbar {
   color: #ffffff;
-  background: linear-gradient(90deg, var(--shader-indigo), var(--shader-blue) 52%, var(--shader-violet));
+  background: linear-gradient(90deg, var(--shader-teal), var(--shader-emerald) 52%, var(--shader-cyan));
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   border-bottom: 1px solid rgba(255, 255, 255, 0.35);
@@ -583,7 +584,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 }
 
 .topbar .topbar__logo-mark {
-  color: var(--shader-indigo);
+  color: var(--shader-teal);
   background: #ffffff;
 }
 
@@ -654,7 +655,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 }
 
 .topbar .user-chip .avatar {
-  color: var(--shader-indigo);
+  color: var(--shader-teal);
   background: #ffffff;
 }
 
@@ -666,7 +667,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 
 .app-footer {
   color: rgba(255, 255, 255, 0.85);
-  background: linear-gradient(90deg, var(--shader-violet), var(--shader-blue) 52%, var(--shader-indigo));
+  background: linear-gradient(90deg, var(--shader-cyan), var(--shader-emerald) 52%, var(--shader-teal));
   border-top: 1px solid rgba(255, 255, 255, 0.35);
 }
 
@@ -675,7 +676,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 }
 
 .app-footer span.sims-footer__mark {
-  color: var(--shader-violet);
+  color: var(--shader-cyan);
   background: #ffffff;
 }
 

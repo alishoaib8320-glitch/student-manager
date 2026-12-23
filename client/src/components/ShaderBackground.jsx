@@ -54,9 +54,9 @@ const fragmentShader = /* glsl */ `
     float n2 = sin((uv.x + uv.y) * 2.5 - t * 0.6 + scrollShift * 1.2);
     float blend = clamp(0.5 + 0.3 * n1 + 0.2 * n2, 0.0, 1.0);
 
-    vec3 colA = vec3(0.31, 0.27, 0.90);
-    vec3 colB = vec3(0.15, 0.39, 0.92);
-    vec3 colC = vec3(0.56, 0.33, 0.96);
+    vec3 colA = vec3(0.059, 0.463, 0.431);
+    vec3 colB = vec3(0.016, 0.471, 0.341);
+    vec3 colC = vec3(0.055, 0.455, 0.565);
 
     vec3 color = mix(colA, colB, blend);
     color = mix(color, colC, smoothstep(0.1, 0.95, uScrollProgress) * 0.5);
@@ -64,7 +64,7 @@ const fragmentShader = /* glsl */ `
     // Highlight wave crests and cursor proximity
     float crest = smoothstep(0.02, 0.18, vElevation) * 0.22;
     float cursorGlow = exp(-vMouseDist * 4.0) * (0.18 + uPulse * 0.2);
-    color += vec3(0.35, 0.45, 0.95) * (crest + cursorGlow);
+    color += vec3(0.30, 0.85, 0.70) * (crest + cursorGlow);
 
     float velGlow = clamp(abs(uVelocity) * 0.08, 0.0, 0.14);
     float alpha = clamp(0.18 + crest * 0.45 + cursorGlow * 0.4 + velGlow, 0.14, 0.42);
@@ -230,8 +230,8 @@ function FloatingShapes({ scrollProgressRef, velocityRef, reducedMotionRef, mous
       <mesh ref={icoRef} position={[-2.0, 0.85, -0.4]}>
         <icosahedronGeometry args={[0.52, 1]} />
         <meshStandardMaterial
-          color="#4f46e5"
-          emissive="#4f46e5"
+          color="#0f766e"
+          emissive="#0f766e"
           emissiveIntensity={0.35}
           wireframe
           transparent
@@ -242,8 +242,8 @@ function FloatingShapes({ scrollProgressRef, velocityRef, reducedMotionRef, mous
       <mesh ref={torusRef} position={[2.1, -0.55, -0.6]}>
         <torusGeometry args={[0.45, 0.14, 16, 48]} />
         <meshStandardMaterial
-          color="#2563eb"
-          emissive="#2563eb"
+          color="#047857"
+          emissive="#047857"
           emissiveIntensity={0.3}
           wireframe
           transparent
@@ -254,8 +254,8 @@ function FloatingShapes({ scrollProgressRef, velocityRef, reducedMotionRef, mous
       <mesh ref={octaRef} position={[1.55, 1.05, -1.2]}>
         <octahedronGeometry args={[0.36, 0]} />
         <meshStandardMaterial
-          color="#7c3aed"
-          emissive="#7c3aed"
+          color="#0e7490"
+          emissive="#0e7490"
           emissiveIntensity={0.35}
           wireframe
           transparent
@@ -302,7 +302,7 @@ function DepthParticles({ mouseRef, scrollProgressRef, reducedMotionRef }) {
 
   return (
     <points ref={pointsRef} geometry={geometry}>
-      <pointsMaterial size={0.035} color="#6366f1" transparent opacity={0.45} sizeAttenuation />
+      <pointsMaterial size={0.035} color="#14b8a6" transparent opacity={0.45} sizeAttenuation />
     </points>
   );
 }
