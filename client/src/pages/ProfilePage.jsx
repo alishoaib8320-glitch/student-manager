@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { KeyRound, Mail, Save, ShieldCheck, UserRound } from 'lucide-react';
-import { changePassword } from '../api/client';
+import { useEffect, useState } from 'react';
+import { KeyRound, Mail, RefreshCw, Save, ShieldCheck, UserRound } from 'lucide-react';
+import { requestPasswordOtp, verifyPasswordOtp } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Badge from '../components/Badge';
@@ -8,6 +8,7 @@ import FormField from '../components/FormField';
 import PasswordInput from '../components/PasswordInput';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RESEND_SECONDS = 60;
 
 function serverFieldErrors(errors, setErrors) {
   if (!Array.isArray(errors)) return;
@@ -27,10 +28,20 @@ export default function ProfilePage() {
   const [profileErrors, setProfileErrors] = useState({});
   const [profileBusy, setProfileBusy] = useState(false);
 
-  // Password form
-  const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  // Password form: a 6-digit code is emailed first, then the new password
+  // is set with that code (no current password is ever typed).
+  const [pwStep, setPwStep] = useState('request');
+  const [pw, setPw] = useState({ code: '', newPassword: '', confirmPassword: '' });
+  const [devCode, setDevCode] = useState('');
+  const [cooldown, setCooldown] = useState(0);
   const [pwErrors, setPwErrors] = useState({});
   const [pwBusy, setPwBusy] = useState(false);
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = setTimeout(() => setCooldown((prev) => prev - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
 
   const validateProfile = () => {
     const errors = {};
@@ -64,34 +75,49 @@ export default function ProfilePage() {
     }
   };
 
-  const validatePw = () => {
+  const sendCode = async () => {
+    setPwBusy(true);
+    setPwErrors({});
+    try {
+      const data = await requestPasswordOtp();
+      setDevCode(data?.devOtp || '');
+      setPwStep('verify');
+      setCooldown(RESEND_SECONDS);
+      pushToast(data?.message || 'Verification code sent to your email.', 'success');
+    } catch (err) {
+      if (err?.code === 'OTP_COOLDOWN') setCooldown(RESEND_SECONDS);
+      pushToast(err?.message || 'Could not send the verification code.', 'error');
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
+  const submitOtp = async (event) => {
+    event.preventDefault();
     const errors = {};
-    if (!pw.currentPassword) errors.currentPassword = 'Current password is required.';
+    if (!/^\d{6}$/.test(pw.code.trim())) errors.code = 'Enter the 6-digit code from your email.';
     if (!pw.newPassword) errors.newPassword = 'New password is required.';
     else if (pw.newPassword.length < 8) errors.newPassword = 'New password must be at least 8 characters.';
     if (pw.confirmPassword !== pw.newPassword) errors.confirmPassword = 'Passwords do not match.';
-    return errors;
-  };
-
-  const submitPassword = async (event) => {
-    event.preventDefault();
-    const errors = validatePw();
     setPwErrors(errors);
     if (Object.values(errors).some(Boolean)) return;
 
     setPwBusy(true);
     try {
-      const data = await changePassword(pw.currentPassword, pw.newPassword);
-      pushToast(data?.message || 'Password changed.', 'success');
-      setPw({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      const data = await verifyPasswordOtp(pw.code.trim(), pw.newPassword);
+      pushToast(data?.message || 'Password updated.', 'success');
+      setPw({ code: '', newPassword: '', confirmPassword: '' });
       setPwErrors({});
+      setDevCode('');
+      setCooldown(0);
+      setPwStep('request');
     } catch (err) {
-      if (err?.code === 'BAD_PASSWORD') {
-        setPwErrors({ currentPassword: err.message || 'Current password is incorrect.' });
+      if (err?.code === 'OTP_INVALID' || err?.code === 'OTP_LOCKED') {
+        setPwErrors({ code: err.message || 'Invalid or expired verification code.' });
       } else if (Array.isArray(err?.errors)) {
         serverFieldErrors(err.errors, setPwErrors);
       }
-      pushToast(err?.message || 'Could not change password.', 'error');
+      pushToast(err?.message || 'Could not update password.', 'error');
     } finally {
       setPwBusy(false);
     }
@@ -200,7 +226,7 @@ export default function ProfilePage() {
         <header className="card__header">
           <div>
             <h2 className="card__title">Password sign-in</h2>
-            <p className="card__subtitle">Manage the password used to access your account.</p>
+            <p className="card__subtitle">Change your password using a one-time code sent to your email.</p>
           </div>
         </header>
         {user?.hasPassword === false ? (
@@ -216,24 +242,58 @@ export default function ProfilePage() {
           </div>
         ) : (
           <div className="card__body">
-          <form className="stack-form" onSubmit={submitPassword} noValidate>
-            <FormField
-              label="Current password"
-              id="pw-current"
-              required
-              error={pwErrors.currentPassword}
-            >
+            {pwStep === 'request' ? (
+              <div className="stack-form">
+                <p className="profile-password-note">
+                  For your security, changing your password starts with a 6-digit code sent to{' '}
+                  <strong>{user?.email}</strong>. You will enter that code together with your new
+                  password on the next step — your current password is never typed.
+                </p>
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="btn btn--primary"
+                    onClick={sendCode}
+                    disabled={pwBusy}
+                    aria-busy={pwBusy || undefined}
+                  >
+                    <Mail size={15} aria-hidden="true" />
+                    {pwBusy ? 'Sending…' : 'Email me a code'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+          <form className="stack-form" onSubmit={submitOtp} noValidate>
+            {devCode ? (
+              <div className="auth-banner auth-banner--warning" role="status">
+                SMTP is not configured, so the code is shown here instead: <strong>{devCode}</strong>
+              </div>
+            ) : null}
+
+            <p className="profile-password-note">
+              We sent a 6-digit code to <strong>{user?.email}</strong>. It expires in 10 minutes.
+            </p>
+
+            <FormField label="Verification code" id="pw-code" required error={pwErrors.code}>
               {({ id, describedBy, invalid }) => (
-                <PasswordInput
-                  id={id}
-                  name="currentPassword"
-                  value={pw.currentPassword}
-                  onChange={setPwField('currentPassword')}
-                  autoComplete="current-password"
-                  describedBy={describedBy}
-                  invalid={invalid}
-                  disabled={pwBusy}
-                />
+                <div className="input-icon">
+                  <KeyRound size={16} aria-hidden="true" />
+                  <input
+                    className={`input${invalid ? ' input--invalid' : ''}`}
+                    id={id}
+                    name="code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="123456"
+                    value={pw.code}
+                    onChange={setPwField('code')}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid || undefined}
+                    disabled={pwBusy}
+                  />
+                </div>
               )}
             </FormField>
 
@@ -280,10 +340,21 @@ export default function ProfilePage() {
                 aria-busy={pwBusy || undefined}
               >
                 <KeyRound size={15} aria-hidden="true" />
-                {pwBusy ? 'Updating…' : 'Update password'}
+                {pwBusy ? 'Updating…' : 'Set new password'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={sendCode}
+                disabled={pwBusy || cooldown > 0}
+                aria-busy={pwBusy || undefined}
+              >
+                <RefreshCw size={15} aria-hidden="true" />
+                {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
               </button>
             </div>
           </form>
+            )}
           </div>
         )}
       </section>

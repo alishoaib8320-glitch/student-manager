@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Github, LockKeyhole, Mail, UserRound } from 'lucide-react';
-import { getOAuthProviders } from '../api/client';
+import { Github, LockKeyhole, Mail, RefreshCw, UserRound } from 'lucide-react';
+import { forgotPassword, getOAuthProviders, resetPassword } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import FormField from '../components/FormField';
 import PasswordInput from '../components/PasswordInput';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RESEND_SECONDS = 60;
 
 function validate(fields) {
   const errors = {};
@@ -57,6 +58,18 @@ export default function LoginPage() {
   const [oauthProviders, setOauthProviders] = useState({ google: false, github: false });
   const [oauthReady, setOauthReady] = useState(false);
   const oauthExchangeStarted = useRef(false);
+
+  // Forgot-password flow: request an emailed code, then reset with it.
+  const [forgotStep, setForgotStep] = useState('email');
+  const [forgot, setForgot] = useState({ code: '', newPassword: '', confirmPassword: '' });
+  const [devCode, setDevCode] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = setTimeout(() => setCooldown((prev) => prev - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
 
   useEffect(() => {
     let active = true;
@@ -113,8 +126,20 @@ export default function LoginPage() {
     if (formError) setFormError(null);
   };
 
+  const setForgotField = (field) => (event) => {
+    const value = event.target.value;
+    setForgot((prev) => ({ ...prev, [field]: value }));
+    if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
+    if (formError) setFormError(null);
+  };
+
   const switchMode = (next) => {
     if (busy) return;
+    // Leaving (or entering) the reset flow always clears its scratch state.
+    setForgot({ code: '', newPassword: '', confirmPassword: '' });
+    setDevCode('');
+    setCooldown(0);
+    if (next === 'forgot') setForgotStep('email');
     setMode(next);
   };
 
@@ -125,8 +150,97 @@ export default function LoginPage() {
     window.location.assign(`/auth/oauth/${provider}`);
   };
 
+  const resendForgotCode = async () => {
+    if (busy || cooldown > 0) return;
+    setFormError(null);
+    setBusy(true);
+    try {
+      const data = await forgotPassword(values.email.trim());
+      setDevCode(data?.devOtp || '');
+      setCooldown(RESEND_SECONDS);
+      pushToast(
+        data?.message || 'If that address has an account, a verification code has been sent.',
+        'success'
+      );
+    } catch (err) {
+      setFormError(err?.message || 'Could not send the verification code.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
+
+    // --- forgot password: two steps, both keyed off the account email ----
+    if (mode === 'forgot') {
+      setFormError(null);
+
+      if (forgotStep === 'email') {
+        const emailErrors = {};
+        const email = values.email.trim();
+        if (!email) emailErrors.email = 'Email is required.';
+        else if (!EMAIL_RE.test(email)) emailErrors.email = 'Enter a valid email address.';
+        setErrors(emailErrors);
+        if (Object.values(emailErrors).some(Boolean)) return;
+
+        setBusy(true);
+        try {
+          const data = await forgotPassword(email);
+          setDevCode(data?.devOtp || '');
+          setForgotStep('code');
+          setCooldown(RESEND_SECONDS);
+          pushToast(
+            data?.message || 'If that address has an account, a verification code has been sent.',
+            'success'
+          );
+        } catch (err) {
+          setFormError(err?.message || 'Could not send the verification code.');
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
+
+      const codeErrors = {};
+      if (!/^\d{6}$/.test(forgot.code.trim())) codeErrors.code = 'Enter the 6-digit code from your email.';
+      if (!forgot.newPassword) codeErrors.newPassword = 'New password is required.';
+      else if (forgot.newPassword.length < 8) codeErrors.newPassword = 'New password must be at least 8 characters.';
+      if (forgot.confirmPassword !== forgot.newPassword) codeErrors.confirmPassword = 'Passwords do not match.';
+      setErrors(codeErrors);
+      if (Object.values(codeErrors).some(Boolean)) return;
+
+      setBusy(true);
+      try {
+        const data = await resetPassword(values.email.trim(), forgot.code.trim(), forgot.newPassword);
+        pushToast(data?.message || 'Password reset. You can now sign in.', 'success');
+        setForgot({ code: '', newPassword: '', confirmPassword: '' });
+        setDevCode('');
+        setCooldown(0);
+        setValues((prev) => ({ ...prev, password: '' }));
+        setErrors({});
+        setForgotStep('email');
+        setMode('login');
+      } catch (err) {
+        if (err?.code === 'OTP_INVALID' || err?.code === 'OTP_LOCKED') {
+          setErrors({ code: err.message || 'Invalid or expired verification code.' });
+        } else {
+          if (err && Array.isArray(err.errors) && err.errors.length) {
+            const map = {};
+            err.errors.forEach((e) => {
+              if (e && e.field) map[e.field] = e.message;
+            });
+            setErrors((prev) => ({ ...prev, ...map }));
+          }
+          setFormError(err?.message || 'Could not reset your password.');
+        }
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    // --- login / register ----------------------------------------------
     const clientErrors = validate({ ...values, mode });
     setErrors(clientErrors);
     setFormError(null);
@@ -168,11 +282,20 @@ export default function LoginPage() {
           <div className="auth-card__brand">
             <div>
               <p className="auth-card__eyebrow">ACCOUNT ACCESS</p>
-              <h2 className="auth-card__title">{mode === 'login' ? 'Welcome back.' : 'Make it yours.'}</h2>
-              <p className="auth-card__subtitle">{mode === 'login' ? 'Sign in to your classroom.' : 'Create your private workspace.'}</p>
+              <h2 className="auth-card__title">
+                {mode === 'login' ? 'Welcome back.' : mode === 'register' ? 'Make it yours.' : 'Reset your password.'}
+              </h2>
+              <p className="auth-card__subtitle">
+                {mode === 'login'
+                  ? 'Sign in to your classroom.'
+                  : mode === 'register'
+                    ? 'Create your private workspace.'
+                    : 'We will email you a one-time code.'}
+              </p>
             </div>
           </div>
 
+        {mode !== 'forgot' ? (
         <div className="auth-tabs" role="tablist" aria-label="Authentication">
           <button
             type="button"
@@ -193,6 +316,7 @@ export default function LoginPage() {
             Create account
           </button>
         </div>
+        ) : null}
 
         {reason && REASON_MESSAGES[reason] ? (
           <div className="auth-banner auth-banner--warning" role="alert">
@@ -255,37 +379,155 @@ export default function LoginPage() {
             )}
           </FormField>
 
-          <FormField label="Password" id="auth-password" required error={errors.password}>
-            {({ id, describedBy, invalid }) => (
-              <div className="input-icon input-icon--with-toggle">
-                <LockKeyhole size={16} aria-hidden="true" />
-                <PasswordInput
-                  id={id}
-                  name="password"
-                  value={values.password}
-                  onChange={setField('password')}
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  placeholder={mode === 'register' ? 'At least 8 characters' : 'Your password'}
-                  describedBy={describedBy}
-                  invalid={invalid}
-                  required
-                  disabled={busy}
-                />
-              </div>
-            )}
-          </FormField>
+          {mode !== 'forgot' ? (
+            <FormField label="Password" id="auth-password" required error={errors.password}>
+              {({ id, describedBy, invalid }) => (
+                <div className="input-icon input-icon--with-toggle">
+                  <LockKeyhole size={16} aria-hidden="true" />
+                  <PasswordInput
+                    id={id}
+                    name="password"
+                    value={values.password}
+                    onChange={setField('password')}
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    placeholder={mode === 'register' ? 'At least 8 characters' : 'Your password'}
+                    describedBy={describedBy}
+                    invalid={invalid}
+                    required
+                    disabled={busy}
+                  />
+                </div>
+              )}
+            </FormField>
+          ) : null}
 
-          <button
-            type="submit"
-            className="btn btn--primary btn--block"
-            disabled={busy}
-            aria-busy={busy || undefined}
-          >
-            {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
-          </button>
+          {mode === 'login' ? (
+            <p style={{ marginTop: -4, marginBottom: 2 }}>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => switchMode('forgot')}
+                disabled={busy}
+              >
+                Forgot password?
+              </button>
+            </p>
+          ) : null}
+
+          {mode === 'forgot' && forgotStep === 'code' ? (
+            <>
+              {devCode ? (
+                <div className="auth-banner auth-banner--warning" role="status">
+                  SMTP is not configured, so the code is shown here instead: <strong>{devCode}</strong>
+                </div>
+              ) : null}
+              <p className="auth-card__subtitle">
+                We sent a 6-digit code to <strong>{values.email}</strong>. It expires in 10 minutes.
+              </p>
+              <FormField label="Verification code" id="auth-code" required error={errors.code}>
+                {({ id, describedBy, invalid }) => (
+                  <div className="input-icon">
+                    <LockKeyhole size={16} aria-hidden="true" />
+                    <input
+                      className={`input${invalid ? ' input--invalid' : ''}`}
+                      id={id}
+                      name="code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      placeholder="123456"
+                      value={forgot.code}
+                      onChange={setForgotField('code')}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid || undefined}
+                      disabled={busy}
+                    />
+                  </div>
+                )}
+              </FormField>
+              <FormField
+                label="New password"
+                id="auth-new-password"
+                required
+                error={errors.newPassword}
+                hint="At least 8 characters"
+              >
+                {({ id, describedBy, invalid }) => (
+                  <PasswordInput
+                    id={id}
+                    name="newPassword"
+                    value={forgot.newPassword}
+                    onChange={setForgotField('newPassword')}
+                    autoComplete="new-password"
+                    describedBy={describedBy}
+                    invalid={invalid}
+                    disabled={busy}
+                  />
+                )}
+              </FormField>
+              <FormField
+                label="Confirm new password"
+                id="auth-confirm-password"
+                required
+                error={errors.confirmPassword}
+              >
+                {({ id, describedBy, invalid }) => (
+                  <PasswordInput
+                    id={id}
+                    name="confirmPassword"
+                    value={forgot.confirmPassword}
+                    onChange={setForgotField('confirmPassword')}
+                    autoComplete="new-password"
+                    describedBy={describedBy}
+                    invalid={invalid}
+                    disabled={busy}
+                  />
+                )}
+              </FormField>
+            </>
+          ) : null}
+
+          {mode === 'forgot' && forgotStep === 'code' ? (
+            <div className="form-actions">
+              <button
+                type="submit"
+                className="btn btn--primary"
+                disabled={busy}
+                aria-busy={busy || undefined}
+              >
+                {busy ? 'Please wait…' : 'Reset password'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={resendForgotCode}
+                disabled={busy || cooldown > 0}
+                aria-busy={busy || undefined}
+              >
+                <RefreshCw size={15} aria-hidden="true" />
+                {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="submit"
+              className="btn btn--primary btn--block"
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              {busy
+                ? 'Please wait…'
+                : mode === 'login'
+                  ? 'Sign in'
+                  : mode === 'register'
+                    ? 'Create account'
+                    : 'Email me a code'}
+            </button>
+          )}
         </form>
 
-        {oauthProviders.google || oauthProviders.github ? (
+        {mode !== 'forgot' && (oauthProviders.google || oauthProviders.github) ? (
           <div className="oauth-options">
             <div className="oauth-options__divider"><span>OR CONTINUE WITH</span></div>
             <div className="oauth-options__buttons">
@@ -306,18 +548,22 @@ export default function LoginPage() {
         ) : null}
 
         <p className="auth-card__footer">
-          {mode === 'login' ? 'New here? ' : 'Already have an account? '}
+          {mode === 'forgot'
+            ? 'Remember your password? '
+            : mode === 'login'
+              ? 'New here? '
+              : 'Already have an account? '}
           <button
             type="button"
             className="link-btn"
-            onClick={() => switchMode(mode === 'login' ? 'register' : 'login')}
+            onClick={() => switchMode(mode === 'forgot' ? 'login' : mode === 'login' ? 'register' : 'login')}
             disabled={busy}
           >
-            {mode === 'login' ? 'Create an account' : 'Sign in'}
+            {mode === 'register' ? 'Sign in' : mode === 'login' ? 'Create an account' : 'Sign in'}
           </button>
         </p>
         </div>
-        <p className="auth-page__note">Student records are available only to administrators. Members can manage their own profile and password.</p>
+        <p className="auth-page__note">Members can view students and reports; only administrators can change records. Password changes always use a code emailed to you.</p>
       </div>
     </div>
   );

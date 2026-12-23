@@ -306,29 +306,40 @@ function validateProfile(body) {
     return { errors, data };
 }
 
-/** Password change: verify the current password, then apply new rules. */
-function validatePasswordChange(body) {
+/**
+ * One-time-code password flows: a 6-digit emailed code plus a strong new
+ * password. The public reset additionally requires the account email.
+ */
+function validateOtpPassword(body, { requireEmail = false } = {}) {
     const errors = [];
     const source = body && typeof body === "object" ? body : {};
+    const values = {};
 
-    const currentPassword = typeof source.currentPassword === "string" ? source.currentPassword : "";
-    const newPassword = typeof source.newPassword === "string" ? source.newPassword : "";
-
-    if (!currentPassword) {
-        errors.push({ field: "currentPassword", message: "Enter your current password." });
+    if (requireEmail) {
+        const email = normalizeEmail(source.email);
+        if (!EMAIL_PATTERN.test(email) || email.length > 254) {
+            errors.push({ field: "email", message: "Enter a valid email address." });
+        } else {
+            values.email = email;
+        }
     }
 
+    const code = typeof source.code === "string" ? source.code.trim() : "";
+    if (!/^\d{6}$/.test(code)) {
+        errors.push({ field: "code", message: "Enter the 6-digit code from your email." });
+    } else {
+        values.code = code;
+    }
+
+    const newPassword = typeof source.newPassword === "string" ? source.newPassword : "";
     const strengthError = validatePasswordStrength(newPassword, "newPassword");
     if (strengthError) {
         errors.push(strengthError);
-    } else if (newPassword === currentPassword) {
-        errors.push({
-            field: "newPassword",
-            message: "New password must be different from the current one.",
-        });
+    } else {
+        values.newPassword = newPassword;
     }
 
-    return { errors, values: { currentPassword, newPassword } };
+    return { errors, values };
 }
 
 module.exports = {
@@ -342,5 +353,5 @@ module.exports = {
     validateRegistration,
     validatePasswordStrength,
     validateProfile,
-    validatePasswordChange,
+    validateOtpPassword,
 };

@@ -2,12 +2,12 @@ const express = require("express");
 const router = express.Router();
 
 const authMiddleware = require("../middlewares/authmiddleware");
-const requireRole = require("../middlewares/requireRole");
 const statsController = require("../controllers/statsController");
 
-// Dashboard analytics include student aggregates and recent profiles, so the
-// route is administrator-only. requireRole re-reads the current role from the
-// database instead of trusting the role claim in the JWT.
-router.get("/dashboard", authMiddleware, requireRole("admin"), statsController.dashboard);
+// Dashboard analytics are view-only aggregates, so any signed-in role may
+// read them (members see the same charts without the admin-only sections).
+// The activity feed inside the payload is stripped for non-administrators
+// in the controller.
+router.get("/dashboard", authMiddleware, statsController.dashboard);
 
 module.exports = router;

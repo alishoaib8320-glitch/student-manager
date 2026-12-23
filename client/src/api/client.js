@@ -110,8 +110,9 @@ export async function request(path, options = {}) {
 
   // 401 handling — only genuine session failures (missing/expired/invalid
   // token, deleted account) clear the session and redirect to login. Domain
-  // 401s such as BAD_PASSWORD (wrong current password) or OAUTH_TICKET_INVALID
-  // are thrown to the caller so the page can show its own message.
+  // 401s such as OTP_INVALID/OTP_LOCKED (wrong email verification code) or
+  // OAUTH_TICKET_INVALID are thrown to the caller so the page can show its
+  // own message without signing the user out.
   const SESSION_ERROR_CODES = new Set(['AUTH_REQUIRED', 'TOKEN_EXPIRED', 'TOKEN_INVALID', 'TOKEN_REVOKED', 'ACCOUNT_DISABLED', 'USER_NOT_FOUND']);
   if (res.status === 401) {
     const currentPath = window.location.pathname + window.location.search;
@@ -213,10 +214,34 @@ export async function updateProfile(fields) {
   );
 }
 
-export async function changePassword(currentPassword, newPassword) {
+// Password flows use emailed one-time codes: no old password is ever typed.
+// `requestPasswordOtp`/`forgotPassword` may return a `devOtp` when the server
+// has no SMTP credentials configured outside production (dev/test only).
+export async function requestPasswordOtp() {
   return withMessage(
-    request('/auth/password', { method: 'PATCH', body: { currentPassword, newPassword } }),
-    'Could not change your password.'
+    request('/auth/password/otp', { method: 'POST', body: {} }),
+    'Could not send the verification code.'
+  );
+}
+
+export async function verifyPasswordOtp(code, newPassword) {
+  return withMessage(
+    request('/auth/password/verify', { method: 'POST', body: { code, newPassword } }),
+    'Could not update your password.'
+  );
+}
+
+export async function forgotPassword(email) {
+  return withMessage(
+    request('/auth/password/forgot', { method: 'POST', body: { email }, auth: false }),
+    'Could not send the verification code.'
+  );
+}
+
+export async function resetPassword(email, code, newPassword) {
+  return withMessage(
+    request('/auth/password/reset', { method: 'POST', body: { email, code, newPassword }, auth: false }),
+    'Could not reset your password.'
   );
 }
 

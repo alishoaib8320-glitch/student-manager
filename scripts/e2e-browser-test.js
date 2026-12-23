@@ -316,11 +316,20 @@ async function run() {
                 const url = params.entry.url || "";
                 const entryText = params.entry.text || "";
                 const expectedExpiredTicket = url.includes("/auth/oauth/exchange");
-                // The wrong-current-password scenario intentionally produces a
-                // handled 401 from /auth/password (BAD_PASSWORD); the UI check
-                // itself verifies the field error and that the session is kept.
+                // The wrong-OTP scenario intentionally produces a handled 401
+                // from POST /auth/password/verify; the UI check itself
+                // verifies the field error and that the session is kept.
                 const expectedBadPassword = url.includes("/auth/password");
-                if (!url.includes("favicon") && !entryText.includes("favicon") && !expectedExpiredTicket && !expectedBadPassword) {
+                // The not-found checks deliberately fetch a student id that
+                // does not exist; the page renders its own404 state.
+                const expectedMissingStudent = url.includes("/students/000000000000000000000000");
+                if (
+                    !url.includes("favicon") &&
+                    !entryText.includes("favicon") &&
+                    !expectedExpiredTicket &&
+                    !expectedBadPassword &&
+                    !expectedMissingStudent
+                ) {
                     pageErrors.push(`log: ${entryText} (${url})`);
                 }
             }
@@ -357,49 +366,41 @@ async function run() {
             );
         });
 
-        // 2. Registration stays non-admin; student records are admin-only.
-        //    Promotions are direct DB setup (no UI or API path grants admin).
-        await step("non-admin registration cannot access student records", async () => {
+        // 2. Registration stays non-admin; members get a read-only view of
+        //    students, stats and reports while every mutation stays
+        //    administrator-only. Promotions are direct DB setup (no UI or
+        //    API path grants admin).
+        await step("non-admin registration gets a read-only view", async () => {
             await h.clickByText("Create account", '[role="tab"]');
             await h.waitFor(`document.querySelector("#auth-name") !== null`);
             await h.setNativeValue("#auth-name", "E2E Tester");
             await h.setNativeValue("#auth-email", email);
             await h.setNativeValue("#auth-password", password);
             await h.click(".auth-card .btn--block");
-            await h.waitFor(`location.pathname === "/profile" && document.querySelector("#profile-name") !== null`);
-            check("new registration lands on the member's own profile and does not grant admin access", true);
+            await h.waitFor(
+                `location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`
+            );
+            check("new registration lands on the view-only dashboard and does not grant admin access", true);
             const links = await h.evaluate(
                 `[...document.querySelectorAll(".topbar__nav .topbar__link")].map((link) => link.textContent.trim())`
             );
             check(
-                "non-admin navigation exposes only Profile",
-                JSON.stringify(links) === JSON.stringify(["Profile"]),
+                "non-admin navigation exposes only Dashboard, Students, Reports and Profile",
+                JSON.stringify(links) === JSON.stringify(["Dashboard", "Students", "Reports", "Profile"]),
                 JSON.stringify(links)
             );
-            check(
-                "member profile page has no student directory links or records",
-                await h.evaluate(
-                    `document.querySelector('a[href="/students"], a[href^="/students/"]') === null &&
-                     document.querySelector(".student-feature__student") === null`
-                )
-            );
             await h.navigate(`${BASE}/students`);
-            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
-            check("new member cannot open the student directory", true);
-            const denied = await h.evaluate(`({
-                text: document.querySelector(".access-denied-page")?.textContent || "",
-                studentLinks: document.querySelectorAll('.access-denied-page a[href^="/students"]').length,
-                profileLinks: document.querySelectorAll('.access-denied-page a[href="/profile"]').length
-            })`);
-            check(
-                "access-denied page directs members to their own profile only",
-                denied.text.includes("Student records and analytics are restricted to administrators") &&
-                    denied.studentLinks === 0 && denied.profileLinks === 1,
-                JSON.stringify(denied)
+            await h.waitFor(`location.pathname === "/students"`);
+            const directoryEmpty = await h.evaluate(
+                `document.body.textContent.includes("Administrator access required") === false`
             );
+            check("member can open the student directory (view-only)", directoryEmpty);
             await h.navigate(`${BASE}/students/000000000000000000000000`);
-            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
-            check("new member cannot open a student profile route", true);
+            await h.waitFor(
+                `location.pathname === "/students/000000000000000000000000" &&
+                 document.body.textContent.includes("Student not found")`
+            );
+            check("member opening a missing student sees the not-found state, not access denied", true);
             await h.navigate(`${BASE}/students/new`);
             await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
             check("new member cannot open the create-student form", true);
@@ -409,9 +410,18 @@ async function run() {
             await h.navigate(`${BASE}/users`);
             await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
             check("new member cannot open the users page", true);
-            await h.navigate(`${BASE}/`);
+            await h.navigate(`${BASE}/profile`);
             await h.waitFor(`location.pathname === "/profile" && document.querySelector("#profile-name") !== null`);
-            check("new member visiting the root dashboard is redirected to their profile", true);
+            check(
+                "member profile page shows no student records",
+                await h.evaluate(
+                    `document.querySelectorAll("table.table tbody tr").length === 0 &&
+                     document.querySelector('input[aria-label="Search students"]') === null`
+                )
+            );
+            await h.navigate(`${BASE}/`);
+            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`);
+            check("member visiting the root dashboard sees the view-only dashboard", true);
 
             const result = await promoteE2eAdmin(email);
             if (result.matchedCount !== 1) throw new Error("could not promote the isolated E2E account");
@@ -729,24 +739,50 @@ async function run() {
             );
         });
 
-        // 11b. Wrong current password must not sign the user out ------------
-        await step("wrong current password keeps the session", async () => {
-            await h.waitFor(`location.pathname === "/profile" && document.querySelector("#pw-current") !== null`);
-            await h.setNativeValue("#pw-current", "wrong-current-password");
+        // 11b. A wrong OTP code must not sign the user out -----------------
+        await step("wrong verification code keeps the session", async () => {
+            await h.waitFor(`location.pathname === "/profile" && document.body.textContent.includes("Email me a code")`);
+            const sendClicked = await h.clickByText("Email me a code", "button");
+            if (!sendClicked) throw new Error("Email me a code button was not found");
+            await h.waitFor(`document.querySelector("#pw-code") !== null`);
+            const bannerText = await h.evaluate(
+                `document.querySelector(".auth-banner--warning")?.textContent || ""`
+            );
+            const devCode = (bannerText.match(/\d{6}/) || [])[0];
+            if (!devCode) {
+                throw new Error(
+                    `dev OTP banner with the code was not found - run the e2e server without SMTP credentials: ${bannerText.slice(0, 120)}`
+                );
+            }
+            check("dev OTP banner surfaces the code when SMTP is not configured", true);
+            const wrongCode = devCode
+                ? String((Number(devCode) + 1) % 1000000).padStart(6, "0")
+                : "000000";
+            await h.setNativeValue("#pw-code", wrongCode);
             await h.setNativeValue("#pw-new", "brand-new-password-123");
             await h.setNativeValue("#pw-confirm", "brand-new-password-123");
-            await h.clickByText("Update password", "button[type=submit]");
-            await h.waitFor(`document.body.textContent.includes("Current password is incorrect")`);
+            await h.clickByText("Set new password", "button[type=submit]");
+            await h.waitFor(`document.body.textContent.includes("Invalid or expired verification code")`);
             const sessionKept = await h.evaluate(
                 `location.pathname === "/profile" &&
                  Boolean(localStorage.getItem("sm_token")) &&
                  Boolean(localStorage.getItem("sm_user"))`
             );
             check(
-                "wrong current password shows the field error without signing out",
+                "wrong verification code shows the error without signing out",
                 sessionKept,
                 `pathname/token state: ${sessionKept}`
             );
+            // The correct code from the banner still works afterwards, and
+            // the session that requested it stays signed in.
+            await h.setNativeValue("#pw-code", devCode);
+            await h.clickByText("Set new password", "button[type=submit]");
+            await h.waitFor(
+                `location.pathname === "/profile" &&
+                 document.querySelector("#pw-code") === null &&
+                 document.body.textContent.includes("Email me a code")`
+            );
+            check("correct verification code applies the new password and keeps the session", true);
         });
 
         // 12. Dark mode --------------------------------------------------------
@@ -828,8 +864,8 @@ async function run() {
             check("unauthenticated access redirects to /login?reason=login-required", true);
         });
 
-        // 15b. A regular member cannot browse student records ----------------
-        await step("member is blocked from student records", async () => {
+        // 15b. A regular member gets a read-only view of student records ----
+        await step("member gets a read-only view of student records", async () => {
             const viewerEmail = `e2e-viewer-${Date.now()}@example.com`;
             await h.navigate(`${BASE}/login`);
             await h.waitFor(`document.querySelector(".auth-tabs") !== null`);
@@ -840,40 +876,81 @@ async function run() {
             await h.setNativeValue("#auth-password", "viewer-password-123");
             await h.click(".auth-card .btn--block");
             await h.waitFor(
-                `location.pathname === "/profile" && document.querySelector("#profile-name") !== null`,
+                `location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`,
                 12000
             );
-            check("fresh member registration lands on their own profile", true);
+            check("fresh member registration lands on the view-only dashboard", true);
             const links = await h.evaluate(
                 `[...document.querySelectorAll(".topbar__nav .topbar__link")].map((link) => link.textContent.trim())`
             );
             check(
-                "member navigation exposes only Profile",
-                JSON.stringify(links) === JSON.stringify(["Profile"]),
+                "member navigation exposes only Dashboard, Students, Reports and Profile",
+                JSON.stringify(links) === JSON.stringify(["Dashboard", "Students", "Reports", "Profile"]),
                 JSON.stringify(links)
             );
+            await h.navigate(`${BASE}/profile`);
+            await h.waitFor(`location.pathname === "/profile" && document.querySelector("#profile-name") !== null`);
             check(
                 "member profile page contains no student records",
                 await h.evaluate(
                     `document.body.textContent.includes("E2E Student One") === false &&
-                     document.querySelector('a[href="/students"], a[href^="/students/"]') === null &&
                      document.querySelector('input[aria-label="Search students"]') === null &&
                      document.querySelector('button[aria-label="Notifications"]') === null &&
                      document.querySelectorAll("table.table tbody tr").length === 0`
                 )
             );
             await h.navigate(`${BASE}/students`);
-            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
-            check("member cannot open the student directory", true);
+            await h.waitFor(
+                `location.pathname === "/students" && document.querySelectorAll("table.table tbody tr").length === 1`,
+                20000
+            );
+            const memberDirectory = await h.evaluate(`({
+                seesStudent: document.body.textContent.includes("E2E Student One"),
+                hasAddButton: document.querySelector('a[href="/students/new"]') !== null,
+                hasExport: [...document.querySelectorAll("button")].some((b) => b.textContent.includes("Export CSV")),
+                hasEdit: document.querySelector('button[aria-label^="Edit"]') !== null
+            })`);
+            check(
+                "member sees the student directory without create, edit or export controls",
+                memberDirectory.seesStudent &&
+                    !memberDirectory.hasAddButton &&
+                    !memberDirectory.hasExport &&
+                    !memberDirectory.hasEdit,
+                JSON.stringify(memberDirectory)
+            );
+            await h.click('button[aria-label="View E2E Student One"]');
+            await h.waitFor(
+                `location.pathname.startsWith("/students/") && document.querySelector(".student-profile-tabs") !== null`,
+                20000
+            );
+            check("member can open a student's profile (view-only)", true);
+            check(
+                "member profile view hides the edit action",
+                await h.evaluate(
+                    `document.querySelector('a[href$="/edit"]') === null &&
+                     [...document.querySelectorAll("button")].every((b) => !b.textContent.includes("Edit profile"))`
+                )
+            );
+            await h.navigate(`${BASE}/reports`);
+            await h.waitFor(`location.pathname === "/reports" && document.body.textContent.includes("View only")`);
+            check(
+                "member reports page is view-only (no CSV export button)",
+                await h.evaluate(
+                    `![...document.querySelectorAll("button")].some((b) => b.textContent.includes("Download CSV"))`
+                )
+            );
             await h.navigate(`${BASE}/students/000000000000000000000000`);
-            await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
-            check("member cannot open a student profile route", true);
+            await h.waitFor(
+                `location.pathname === "/students/000000000000000000000000" &&
+                 document.body.textContent.includes("Student not found")`
+            );
+            check("member opening a missing student sees the not-found state, not access denied", true);
             await h.navigate(`${BASE}/students/000000000000000000000000/edit`);
             await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
             check("member cannot open an edit-student route", true);
             await h.navigate(`${BASE}/`);
-            await h.waitFor(`location.pathname === "/profile" && document.querySelector("#profile-name") !== null`);
-            check("member visiting the root dashboard is redirected to their profile", true);
+            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`);
+            check("member visiting the root dashboard sees the view-only dashboard", true);
 
             const memberToken = await h.evaluate(`localStorage.getItem("sm_token")`);
             await h.click('button[aria-label="Account menu"]');
@@ -908,10 +985,11 @@ async function run() {
         await step("login again", async () => {
             await h.waitFor(`document.querySelector("#auth-email") !== null`);
             await h.setNativeValue("#auth-email", email);
-            await h.setNativeValue("#auth-password", password);
+            // The password was replaced through the OTP flow in step 11b.
+            await h.setNativeValue("#auth-password", "brand-new-password-123");
             await h.click(".auth-card .btn--block");
             await h.waitFor(`location.pathname === "/"`);
-            check("logging in again with the same credentials works", true);
+            check("logging in again with the password set through the OTP flow works", true);
         });
 
         // 17. SPA fallback for unknown client routes ---------------------------

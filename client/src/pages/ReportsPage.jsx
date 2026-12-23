@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { CalendarCheck, CreditCard, Download, FileText } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import Badge from '../components/Badge';
@@ -6,6 +7,8 @@ import { exportStudentsCsv } from '../api/client';
 import { useToast } from '../context/ToastContext';
 
 export default function ReportsPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const { pushToast } = useToast();
   const [exporting, setExporting] = useState(false);
 
@@ -46,17 +49,28 @@ export default function ReportsPage() {
             Export the current student records as a CSV file using the live backend data.
           </p>
           <div className="report-card__actions">
-            <button
-              type="button"
-              className="btn btn--primary"
-              onClick={handleExport}
-              disabled={exporting}
-              aria-busy={exporting || undefined}
-            >
-              <Download size={15} aria-hidden="true" />
-              {exporting ? 'Exporting…' : 'Download CSV'}
-            </button>
-            <Badge tone="success">Available</Badge>
+            {isAdmin ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={handleExport}
+                  disabled={exporting}
+                  aria-busy={exporting || undefined}
+                >
+                  <Download size={15} aria-hidden="true" />
+                  {exporting ? 'Exporting…' : 'Download CSV'}
+                </button>
+                <Badge tone="success">Available</Badge>
+              </>
+            ) : (
+              <>
+                <p className="module-card__desc" style={{ margin: 0 }}>
+                  You can view reports here; administrators download the CSV export.
+                </p>
+                <Badge tone="neutral">View only</Badge>
+              </>
+            )}
           </div>
         </section>
 

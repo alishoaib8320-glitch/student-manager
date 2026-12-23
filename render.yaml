@@ -16,6 +16,18 @@ services:
         sync: false
       - key: MONGO_URI
         sync: false
+      # Gmail SMTP for emailed password codes (App Password, never the
+      # account password). Set SMTP_USER/SMTP_PASS/SMTP_FROM in Render's UI.
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
       - key: JWT_EXPIRES_IN
         value: 1h
       - key: BCRYPT_ROUNDS

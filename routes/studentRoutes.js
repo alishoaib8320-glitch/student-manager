@@ -5,16 +5,20 @@ const authMiddleware = require("../middlewares/authmiddleware");
 const requireRole = require("../middlewares/requireRole");
 const studentController = require("../controllers/studentController");
 
-// Student records are administrator-only, including directory reads,
-// profiles, grades and export. requireRole re-reads the current role from the
-// database on every request, so JWT role claims are never trusted here.
-router.use(authMiddleware, requireRole("admin"));
+// Every student route requires a signed-in session. Reading the directory
+// (list, search, filters, one profile) is open to all roles so members can
+// view records; anything that changes data or leaves the app as a file
+// export stays administrator-only. requireRole re-reads the current role
+// from the database on every request, so JWT role claims are never trusted.
+router.use(authMiddleware);
 
 // NOTE: /export and /grades are registered before /:id so they are not
 // swallowed by the parameterised route.
 
-// EXPORT - download the student list as CSV
-router.get("/export", studentController.exportStudents);
+// EXPORT - download the student list as CSV (bulk data leaves the app, so
+// this remains administrator-only even though members may view the same
+// records on screen).
+router.get("/export", requireRole("admin"), studentController.exportStudents);
 
 // GRADES - distinct grades for the filter dropdown
 router.get("/grades", studentController.listGrades);
@@ -22,16 +26,16 @@ router.get("/grades", studentController.listGrades);
 // LIST - search / filter / sort / paginate
 router.get("/", studentController.listStudents);
 
-// CREATE - add a new student
-router.post("/", studentController.createStudent);
-
 // READ - one student by id
 router.get("/:id", studentController.getStudent);
 
-// UPDATE - partial update by id
-router.put("/:id", studentController.updateStudent);
+// CREATE - add a new student (administrator-only)
+router.post("/", requireRole("admin"), studentController.createStudent);
 
-// DELETE - remove by id
-router.delete("/:id", studentController.deleteStudent);
+// UPDATE - partial update by id (administrator-only)
+router.put("/:id", requireRole("admin"), studentController.updateStudent);
+
+// DELETE - remove by id (administrator-only)
+router.delete("/:id", requireRole("admin"), studentController.deleteStudent);
 
 module.exports = router;

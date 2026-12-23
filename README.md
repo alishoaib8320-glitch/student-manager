@@ -69,16 +69,27 @@ account (profile name/email and password). In MongoDB, promote an account with
   `Authorization: Bearer <token>` on every request.
 - Session `401`s (`AUTH_REQUIRED`, `TOKEN_EXPIRED`, `TOKEN_INVALID`,
   `TOKEN_REVOKED`, `ACCOUNT_DISABLED`, `USER_NOT_FOUND`) clear the session and
-  redirect to `/login?reason=expired`. Domain `401`s such as `BAD_PASSWORD`
-  (wrong current password) are shown on the page instead and do not sign the
-  user out. A `403 FORBIDDEN` response redirects to `/access-denied`.
+  redirect to `/login?reason=expired`. Domain `401`s such as `OTP_INVALID` /
+  `OTP_LOCKED` (wrong or expired email code) are shown on the page instead and
+  do not sign the user out. A `403 FORBIDDEN` response redirects to
+  `/access-denied`.
+- Password changes and resets are email-OTP based: `POST /auth/password/otp`
+  (signed in) or `/auth/password/forgot` (public) emails a 6-digit code,
+  `POST /auth/password/verify` or `/auth/password/reset` consumes it together
+  with the new password. The old password is never typed. Codes are stored
+  only as an HMAC-SHA256 hash, expire after `OTP_TTL_MINUTES` (10), allow
+  `OTP_MAX_ATTEMPTS` (5) wrong guesses, are single-use, and a resend is
+  throttled by `OTP_COOLDOWN_SECONDS` (60). Without SMTP credentials,
+  development and test return the code as `devOtp` in the response;
+  production refuses to issue codes rather than dropping them silently.
 - Every issued token is backed by a server-side session record (only the
   SHA-256 hash of the token's random `sid` is stored, with a TTL index on its
   expiry). `POST /auth/logout` revokes the current session without asking for
   the password again, `POST /auth/logout-all` revokes all of the signed-in
-  user's sessions, and changing a password revokes that account's other
-  sessions. Revoked-session tokens are rejected by the auth middleware even
-  if they are replayed directly against the API.
+  user's sessions, a password change revokes that account's other sessions,
+  and a password reset revokes all of them. Revoked-session tokens are
+  rejected by the auth middleware even if they are replayed directly against
+  the API.
 - `GET /auth/me` validates the current session on app load.
 - Auth endpoints are rate limited (see `.env.example`).
 - Passwords are never returned by the API (`select: false` + explicit
@@ -98,23 +109,28 @@ e.g. `RATE_LIMITED`, `EMAIL_TAKEN`, `TOKEN_EXPIRED`, `FORBIDDEN`).
 | `POST`   | `/auth/logout`         | Yes   | Revoke the current session (idempotent, no password needed) |
 | `POST`   | `/auth/logout-all`     | Yes   | Revoke all sessions belonging to the signed-in user |
 | `PATCH`  | `/auth/profile`        | Yes   | Update name/email                                  |
-| `PATCH`  | `/auth/password`       | Yes   | Change password (needs `currentPassword`)          |
+| `POST`   | `/auth/password/otp`   | Yes   | Email a 6-digit code to change the signed-in account's password |
+| `POST`   | `/auth/password/verify`| Yes   | `{ code, newPassword }` - apply the password change |
+| `POST`   | `/auth/password/forgot`| No    | `{ email }` - email a reset code (always answers generically) |
+| `POST`   | `/auth/password/reset` | No    | `{ email, code, newPassword }` - set a new password, revoke all sessions |
 | `GET`    | `/auth/users`          | Admin | List accounts                                      |
-| `GET`    | `/students`            | Admin | List: `?search=&grade=&sortBy=name|age|createdAt&order=asc|desc&page=&limit=` → `{ students, pagination }` |
+| `GET`    | `/students`            | Any   | List: `?search=&grade=&sortBy=name|age|createdAt&order=asc|desc&page=&limit=` → `{ students, pagination }` |
 | `POST`   | `/students`            | Admin | Create required `name`, `age`, `grade` plus optional profile blocks |
-| `GET`    | `/students/grades`     | Admin | Distinct grades (filter dropdown)                  |
+| `GET`    | `/students/grades`     | Any   | Distinct grades (filter dropdown)                  |
 | `GET`    | `/students/export`     | Admin | CSV download (supports `search`/`grade`)           |
-| `GET`    | `/students/:id`        | Admin | Read one                                           |
+| `GET`    | `/students/:id`        | Any   | Read one                                           |
 | `PUT`    | `/students/:id`        | Admin | Partial update                                     |
 | `DELETE` | `/students/:id`        | Admin | Delete                                             |
-| `GET`    | `/stats/dashboard`     | Admin | Totals, grade/age distribution, monthly adds, recent students & activity |
+| `GET`    | `/stats/dashboard`     | Any   | Totals, grade/age distribution, monthly adds, recent students (& activity for admins) |
 | `GET`    | `/activity`            | Admin | Paginated activity log                             |
 | `GET`    | `/test`                | No    | Health check                                       |
 
-`Admin` routes require a bearer token for an account whose current database
-role is `admin`; unauthenticated requests get `401`, and non-admin members get
-`403 FORBIDDEN`. Registration and login return only the public account record,
-never student data.
+Reading student records and dashboard analytics requires a bearer token for
+any account role; creating, updating, deleting, CSV export and the activity
+log require the current database role `admin`. Unauthenticated requests get
+`401`, and non-admin members get `403 FORBIDDEN` on admin routes.
+Registration and login return only the public account record, never student
+data.
 
 Example:
 
@@ -154,12 +170,16 @@ npm test
 ```
 
 `scripts/smoke-test.js` starts the real server against a throwaway
-`student_manager_smoke` database on port 8099, runs 152 checks (auth, Google/GitHub
+`student_manager_smoke` database on port 8099, runs 172 checks (auth, Google/GitHub
 OAuth callback flows, Phase 1 student profiles and validation, rate limiting,
 CRUD, search/sort/pagination, CSV export, dashboard stats, activity log,
-profile/password changes, role checks, the privacy rules: registration
-response shape, unauthenticated/member/faculty/student/demoted-admin denial for
-student records and dashboard analytics, and admin access to complete
+the email-OTP password flows - issue/verify, wrong code, single-use code,
+resend cooldown, lockout after too many attempts, forgot/reset with generic
+responses and full session revocation, role checks, the access rules:
+registration response shape, any signed-in role can read student records and
+dashboard analytics (without the activity feed) while create/update/delete,
+CSV export, the activity log and the users page stay admin-only, including
+member/faculty/student/demoted-admin reads and admin access to complete
 profiles, plus session management: logout without a password, backend
 revocation of logged-out tokens, logout-all isolation between users,
 password-change revocation of other sessions, and disabled/deleted account
@@ -179,22 +199,32 @@ your real data is untouched). It clicks through the real UI: register/login,
 dashboard, student create/search/sort/edit/delete with confirmation dialog,
 activity log, profile update, dark mode persistence, CSV download, logout,
 auth-guard redirects, the SPA 404 page, and asserts zero console errors -
-62 checks in total, including OAuth UI/error handling, student profile
-form/tabs, member privacy enforcement (a fresh registration lands on its own
-profile, sees only Profile navigation, has no student records or directory
-links, is redirected from student/dashboard/activity/users routes, and an
-administrator must be promoted in the database before admin access works), a
-wrong-current-password check (field error shown, session kept), backend
-revocation of logged-out tokens (a replayed token is rejected), logout
-everywhere, the redesigned app shell (permission-based navbar modules,
+66 checks in total, including OAuth UI/error handling, student profile
+form/tabs, member view-only access (a fresh registration lands on the
+view-only dashboard, sees only Dashboard/Students/Reports/Profile
+navigation, browses the student directory and a student profile without
+create/edit/export controls, gets a view-only reports page, sees the
+not-found state instead of access denial for a missing student, and is
+still denied the create/edit/activity/users routes, and an administrator
+must be promoted in the database before admin access works), the emailed
+OTP password change (dev banner surfaces the code, a wrong code shows the
+error without signing out, the correct code applies the new password),
+backend revocation of logged-out tokens (a replayed token is rejected),
+logout everywhere, the redesigned app shell (permission-based navbar modules,
 working student search, notifications from recent activity, footer help, and
 honestly-labelled placeholder module pages), the recent-student carousel,
 and real-record navigation. Start the API first:
 
 ```bash
 PORT=8124 MONGO_URI=mongodb://127.0.0.1:27017/student_manager_e2e \
-JWT_SECRET=e2e node server.js
+JWT_SECRET=e2e AUTH_RATE_LIMIT_PASSWORD_MAX=60 \
+SMTP_HOST= SMTP_USER= SMTP_PASS= node server.js
 ```
+
+Blank `SMTP_*` values keep the run offline: the OTP flows return the code as
+`devOtp` in the response (and the UI shows it in a dev banner) instead of
+sending email. The raised password rate limit gives repeated runs against a
+long-lived server room for their OTP requests (the limiter is in-memory).
 
 ## Configuration
 
@@ -206,6 +236,10 @@ JWT_SECRET=e2e node server.js
 | `JWT_EXPIRES_IN` | `1h` | Token lifetime |
 | `BCRYPT_ROUNDS` | `10` | Password hashing cost (4-15) |
 | `AUTH_RATE_LIMIT_*` | see `.env.example` | Auth rate limiting (0 disables) |
+| `SMTP_HOST/PORT/USER/PASS/FROM` | *(unset = no email)* | SMTP for emailed OTP codes; Gmail needs an App Password |
+| `OTP_TTL_MINUTES` | `10` | Lifetime of an emailed verification code |
+| `OTP_MAX_ATTEMPTS` | `5` | Wrong guesses allowed before a code is locked |
+| `OTP_COOLDOWN_SECONDS` | `60` | Pause between two code requests for the same account |
 | `CLIENT_ORIGIN` | *(empty = same-origin)* | Allowed CORS origins |
 | `GOOGLE_CLIENT_ID/SECRET` | *(unset)* | Enable Google OAuth |
 | `GITHUB_CLIENT_ID/SECRET` | *(unset)* | Enable GitHub OAuth |
@@ -252,17 +286,24 @@ password; they continue to sign in through their provider.
   revoked, deleted-account and disabled-account tokens are rejected even
   when replayed directly. Logout revokes server-side; password changes
   revoke the account's other sessions.
-- Student data is enforced administrator-only on the server: listing,
-  searching, grade filters, reading full profiles (personal, guardian,
-  admission and academic sections), creating, updating, deleting, CSV export,
-  dashboard analytics and the activity log all require the current database
-  role `admin` (401 unauthenticated, 403 non-admin). The `requireRole`
-  middleware re-reads the user's role from the database on every request, so a
-  demoted account loses access immediately even with a still-valid JWT
-  (covered by tests).
+- Student data is enforced by role on the server: listing, searching, grade
+  filters and reading full profiles (personal, guardian, admission and
+  academic sections) are open to any signed-in role so members get a
+  view-only directory, while creating, updating, deleting, CSV export, the
+  dashboard activity feed, the activity log and the users page all require
+  the current database role `admin` (401 unauthenticated, 403 non-admin).
+  The `requireRole` middleware re-reads the user's role from the database on
+  every request, so a demoted account loses write access immediately even
+  with a still-valid JWT (covered by tests).
+- Password codes are 6 digits, stored only as an HMAC-SHA256 hash keyed by
+  `JWT_SECRET` and bound to the account + purpose, expire in 10 minutes, are
+  single-use, allow 5 wrong guesses before locking, and resends are throttled
+  to one per minute. `forgot` answers identically for known and unknown
+  addresses so it cannot be used to discover registered emails.
 - Registration and login return only the public account record plus a token;
-  they never include student records. Members can read and update only their
-  own account (`/auth/me`, profile, password).
+  they never include student records. Members can read student records and
+  dashboard analytics but change nothing; they can read and update only
+  their own account (`/auth/me`, profile, OTP password flows).
 - The `role` claim is never read from the client: registration defaults to
   `user`, profile updates cannot change it, and OAuth exchanges assign the
   least-privilege role.
@@ -273,11 +314,11 @@ password; they continue to sign in through their provider.
 - bcrypt timing-attack guard: logins for unknown emails still do a hash
   comparison.
 - Passwords are limited to 72 bytes (bcrypt truncation) and 8+ characters.
-- Login/registration/password-change endpoints are rate limited.
+- Login/registration/password-code endpoints are rate limited.
 - Responses never include password hashes, stack traces, or Mongoose internals.
 
 ## Project history
 
 See `git log` - the baseline commit is the original plain HTML/CSS/JS
 version; the MERN rewrite was built on top of it incrementally, keeping the
-35 original API checks green throughout (now 152).
+35 original API checks green throughout (now 172).

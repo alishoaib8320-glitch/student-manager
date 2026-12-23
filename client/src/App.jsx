@@ -37,11 +37,9 @@ function RouteLoading() {
   );
 }
 
-/** Role-aware home: administrators see the dashboard; members see their profile. */
+/** Role-aware home: the dashboard is view-only for every signed-in role. */
 function HomeRoute() {
-  const { user } = useAuth();
-  if (user?.role === 'admin') return <DashboardPage />;
-  return <Navigate to="/profile" replace />;
+  return <DashboardPage />;
 }
 
 /** 404 route: render inside the app shell when signed in, bare otherwise. */
@@ -68,9 +66,13 @@ export default function App() {
                     <Route path="/settings" element={<Navigate to="/profile" replace />} />
                     <Route path="/access-denied" element={<AccessDeniedPage />} />
 
+                    {/* Viewing is open to every signed-in role; only the
+                        create/edit routes below stay administrator-only. */}
+                    <Route path="/students" element={<StudentsPage />} />
+                    <Route path="/students/:id" element={<StudentDetailPage />} />
+                    <Route path="/reports" element={<ReportsPage />} />
+
                     <Route element={<ProtectedRoute requireAdmin />}>
-                      <Route path="/students" element={<StudentsPage />} />
-                      <Route path="/students/:id" element={<StudentDetailPage />} />
                       <Route path="/students/new" element={<StudentFormPage />} />
                       <Route path="/students/:id/edit" element={<StudentFormPage />} />
                       <Route path="/departments" element={<DepartmentsPage />} />
@@ -82,7 +84,6 @@ export default function App() {
                       <Route path="/results" element={<ResultsPage />} />
                       <Route path="/attendance" element={<AttendancePage />} />
                       <Route path="/fees" element={<FeesPage />} />
-                      <Route path="/reports" element={<ReportsPage />} />
                       <Route path="/activity" element={<ActivityPage />} />
                       <Route path="/users" element={<UsersPage />} />
                     </Route>

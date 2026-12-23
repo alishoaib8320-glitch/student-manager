@@ -65,8 +65,13 @@ router.post("/logout-all", authMiddleware, authController.logoutAll);
 // PROFILE - change name/email on the signed-in account
 router.patch("/profile", authMiddleware, authController.updateProfile);
 
-// PASSWORD - change password on the signed-in account
-router.patch("/password", authMiddleware, passwordLimiter, authController.changePassword);
+// PASSWORD (OTP) - a code is emailed to the account address; no old
+// password is ever typed. The forgot/reset pair works without a session
+// for people who cannot sign in at all.
+router.post("/password/otp", authMiddleware, passwordLimiter, authController.requestPasswordOtp);
+router.post("/password/verify", authMiddleware, passwordLimiter, authController.verifyPasswordOtp);
+router.post("/password/forgot", passwordLimiter, authController.requestPasswordReset);
+router.post("/password/reset", passwordLimiter, authController.resetPassword);
 
 // USERS - account listing, administrators only
 router.get("/users", authMiddleware, requireRole("admin"), authController.listUsers);

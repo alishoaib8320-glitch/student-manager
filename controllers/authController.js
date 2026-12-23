@@ -3,14 +3,18 @@ const bcrypt = require("bcrypt");
 
 const User = require("../models/User");
 const Session = require("../models/Session");
+const OtpCode = require("../models/OtpCode");
 const config = require("../config");
 const activity = require("../services/activity");
+const mailer = require("../services/mailer");
 const { createSessionId, hashSessionId } = require("../utils/sessionToken");
+const { generateOtpCode, hashOtpCode, otpCodeMatches } = require("../utils/otp");
 const {
+    EMAIL_PATTERN,
     normalizeEmail,
     validateRegistration,
     validateProfile,
-    validatePasswordChange,
+    validateOtpPassword,
     isValidObjectId,
 } = require("../utils/validation");
 
@@ -286,10 +290,183 @@ async function updateProfile(req, res, next) {
     }
 }
 
-// PASSWORD CHANGE -------------------------------------------------------
-async function changePassword(req, res, next) {
+// ONE-TIME PASSWORD CODES ----------------------------------------------
+// Password changes and resets never ask for the old password: the server
+// emails a 6-digit code instead. A stolen session alone cannot take over an
+// account, and a forgotten password can be recovered by whoever can read
+// the mailbox. Codes are stored hashed, single-use, short-lived and
+// attempt-limited so they cannot be brute-forced or replayed.
+
+const OTP_PURPOSE = {
+    change: "password-change",
+    reset: "password-reset",
+};
+
+function otpFailure(res, reason) {
+    if (reason === "locked") {
+        return res.status(401).json({
+            message: "Too many attempts. Request a new code.",
+            code: "OTP_LOCKED",
+        });
+    }
+
+    return res.status(401).json({
+        message: "Invalid or expired verification code.",
+        code: "OTP_INVALID",
+    });
+}
+
+function emailNotConfigured(res) {
+    return res.status(503).json({
+        message:
+            "Email delivery is not configured on this server. Ask an administrator to set the SMTP environment variables.",
+        code: "EMAIL_NOT_CONFIGURED",
+    });
+}
+
+/**
+ * Create, store (hashed) and deliver a code for one account + purpose.
+ * Returns { sent, devOtp?, cooldown?, retryAfter?, unavailable? }.
+ */
+async function issueOtpCode({ email, name, purpose }) {
+    if (!mailer.isConfigured() && config.isProduction) {
+        // Never mint codes we cannot deliver: users would be left staring at
+        // a form with no way to see the code. Fail fast instead.
+        return { unavailable: true };
+    }
+
+    const cooldownMs = config.otp.cooldownSeconds * 1000;
+    if (cooldownMs > 0) {
+        const latest = await OtpCode.findOne({ email, purpose })
+            .sort({ createdAt: -1 })
+            .select("createdAt")
+            .lean();
+
+        if (latest && Date.now() - new Date(latest.createdAt).getTime() < cooldownMs) {
+            const waited = Date.now() - new Date(latest.createdAt).getTime();
+            return {
+                cooldown: true,
+                retryAfter: Math.max(1, Math.ceil((cooldownMs - waited) / 1000)),
+            };
+        }
+    }
+
+    const code = generateOtpCode();
+
+    // Only the newest code is ever valid.
+    await OtpCode.deleteMany({ email, purpose });
+    await OtpCode.create({
+        email,
+        purpose,
+        codeHash: hashOtpCode(email, purpose, code),
+        expiresAt: new Date(Date.now() + config.otp.ttlMinutes * 60 * 1000),
+    });
+
+    if (mailer.isConfigured()) {
+        await mailer.sendOtpEmail({ to: email, name, code, purpose });
+        return { sent: true };
+    }
+
+    // Dev/test convenience only (never reached in production): surface the
+    // code in the response so the flow works before SMTP credentials exist.
+    console.warn(`[otp] SMTP not configured - ${purpose} code for ${email}: ${code}`);
+    return { sent: true, devOtp: code };
+}
+
+/**
+ * Validate and consume a code (single use, expiring, attempt-limited).
+ * Returns { ok: true } or { ok: false, reason: "invalid" | "expired" | "locked" }.
+ */
+async function consumeOtpCode({ email, purpose, code }) {
+    const otp = await OtpCode.findOne({ email, purpose }).sort({ createdAt: -1 });
+
+    if (!otp) {
+        return { ok: false, reason: "invalid" };
+    }
+
+    if (otp.expiresAt <= new Date()) {
+        await OtpCode.deleteOne({ _id: otp._id });
+        return { ok: false, reason: "expired" };
+    }
+
+    if (otp.attempts >= config.otp.maxAttempts) {
+        await OtpCode.deleteOne({ _id: otp._id });
+        return { ok: false, reason: "locked" };
+    }
+
+    if (!otpCodeMatches(otp.codeHash, email, purpose, code)) {
+        otp.attempts += 1;
+        const locked = otp.attempts >= config.otp.maxAttempts;
+
+        if (locked) {
+            await OtpCode.deleteOne({ _id: otp._id });
+        } else {
+            await otp.save();
+        }
+
+        return { ok: false, reason: locked ? "locked" : "invalid" };
+    }
+
+    // Single use: success invalidates every outstanding code for this flow.
+    await OtpCode.deleteMany({ email, purpose });
+    return { ok: true };
+}
+
+// CHANGE PASSWORD, step 1 (signed in) ----------------------------------
+// POST /auth/password/otp - emails a code to the account's own address.
+async function requestPasswordOtp(req, res, next) {
     try {
-        const { errors, values } = validatePasswordChange(req.body);
+        if (!isValidObjectId(req.user.id)) {
+            return res.status(401).json({ message: "Invalid token.", code: "TOKEN_INVALID" });
+        }
+
+        const user = await User.findById(req.user.id).select("name email password");
+
+        if (!user) {
+            return res.status(401).json({
+                message: "This account no longer exists.",
+                code: "USER_NOT_FOUND",
+            });
+        }
+
+        if (!user.password) {
+            return res.status(409).json({
+                message: "This account uses Google or GitHub sign-in and has no password to change.",
+                code: "PASSWORD_NOT_SET",
+            });
+        }
+
+        const result = await issueOtpCode({
+            email: user.email,
+            name: user.name,
+            purpose: OTP_PURPOSE.change,
+        });
+
+        if (result.unavailable) {
+            return emailNotConfigured(res);
+        }
+
+        if (result.cooldown) {
+            res.setHeader("Retry-After", String(result.retryAfter));
+            return res.status(429).json({
+                message: `Please wait ${result.retryAfter} seconds before requesting another code.`,
+                code: "OTP_COOLDOWN",
+            });
+        }
+
+        const payload = { message: `We sent a verification code to ${user.email}.` };
+        if (result.devOtp) payload.devOtp = result.devOtp;
+        return res.status(200).json(payload);
+    } catch (err) {
+        return next(err);
+    }
+}
+
+// CHANGE PASSWORD, step 2 (signed in) ----------------------------------
+// POST /auth/password/verify - applies the new password after the code.
+async function verifyPasswordOtp(req, res, next) {
+    try {
+        const { errors, values } = validateOtpPassword(req.body);
 
         if (errors.length > 0) {
             return validationError(res, errors);
@@ -315,13 +492,14 @@ async function changePassword(req, res, next) {
             });
         }
 
-        const isMatch = await bcrypt.compare(values.currentPassword, user.password);
+        const consumed = await consumeOtpCode({
+            email: user.email,
+            purpose: OTP_PURPOSE.change,
+            code: values.code,
+        });
 
-        if (!isMatch) {
-            return res.status(401).json({
-                message: "Current password is incorrect",
-                code: "BAD_PASSWORD",
-            });
+        if (!consumed.ok) {
+            return otpFailure(res, consumed.reason);
         }
 
         user.password = await bcrypt.hash(values.newPassword, config.bcryptRounds);
@@ -344,6 +522,100 @@ async function changePassword(req, res, next) {
         });
 
         return res.status(200).json({ message: "Password updated." });
+    } catch (err) {
+        return next(err);
+    }
+}
+
+// FORGOT PASSWORD, step 1 (public) -------------------------------------
+// POST /auth/password/forgot - answers identically for known and unknown
+// addresses so the endpoint cannot be used to discover registered emails.
+async function requestPasswordReset(req, res, next) {
+    try {
+        const email = normalizeEmail(req.body && req.body.email);
+
+        if (!EMAIL_PATTERN.test(email) || email.length > 254) {
+            return res.status(400).json({ message: "Enter a valid email address." });
+        }
+
+        const generic = {
+            message: "If that address has an account, a verification code has been sent.",
+        };
+
+        const user = await User.findOne({ email }).select("name email password");
+
+        if (!user || !user.password) {
+            // No code is created; the caller cannot tell the difference.
+            return res.status(200).json(generic);
+        }
+
+        const result = await issueOtpCode({
+            email: user.email,
+            name: user.name,
+            purpose: OTP_PURPOSE.reset,
+        });
+
+        if (result.unavailable) {
+            return emailNotConfigured(res);
+        }
+
+        if (result.cooldown) {
+            // Stay generic: a 429 here would reveal that the address exists.
+            return res.status(200).json(generic);
+        }
+
+        const payload = { ...generic };
+        if (result.devOtp) payload.devOtp = result.devOtp;
+        return res.status(200).json(payload);
+    } catch (err) {
+        return next(err);
+    }
+}
+
+// FORGOT PASSWORD, step 2 (public) -------------------------------------
+// POST /auth/password/reset - sets the password and signs every session
+// out, because a reset can follow a compromise.
+async function resetPassword(req, res, next) {
+    try {
+        const { errors, values } = validateOtpPassword(req.body, { requireEmail: true });
+
+        if (errors.length > 0) {
+            return validationError(res, errors);
+        }
+
+        // Consume first: unknown addresses have no code, so they fail with
+        // the same response as a wrong code instead of "user not found".
+        const consumed = await consumeOtpCode({
+            email: values.email,
+            purpose: OTP_PURPOSE.reset,
+            code: values.code,
+        });
+
+        if (!consumed.ok) {
+            return otpFailure(res, consumed.reason);
+        }
+
+        const user = await User.findOne({ email: values.email }).select("+password");
+
+        if (!user || !user.password) {
+            return otpFailure(res, "invalid");
+        }
+
+        user.password = await bcrypt.hash(values.newPassword, config.bcryptRounds);
+        await user.save();
+
+        await Session.updateMany({ user: user._id }, { $set: { revokedAt: new Date() } });
+        await OtpCode.deleteMany({ email: values.email, purpose: OTP_PURPOSE.reset });
+
+        await activity.record({
+            user,
+            action: "user.password_reset",
+            entity: "user",
+            entityId: user._id,
+            description: `${user.name} reset their password.`,
+        });
+
+        return res.status(200).json({ message: "Password reset. You can now sign in." });
     } catch (err) {
         return next(err);
     }
@@ -435,7 +707,10 @@ module.exports = {
     logout,
     logoutAll,
     updateProfile,
-    changePassword,
+    requestPasswordOtp,
+    verifyPasswordOtp,
+    requestPasswordReset,
+    resetPassword,
     listUsers,
     signToken,
     toPublicUser,

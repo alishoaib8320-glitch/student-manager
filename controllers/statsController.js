@@ -37,6 +37,8 @@ async function dashboard(req, res, next) {
     try {
         const windowStart = startOfWindow();
 
+        const includeActivity = Boolean(req.user && req.user.role === "admin");
+
         const [
             totalStudents,
             average,
@@ -81,8 +83,12 @@ async function dashboard(req, res, next) {
                 },
             ]),
             Student.find().sort({ createdAt: -1 }).limit(5),
-            // The dashboard route is administrator-only (requireRole("admin")).
-            Activity.find().sort({ createdAt: -1 }).limit(8),
+            // The activity feed describes who did what across the system, so
+            // it is only fetched for administrators; members receive an
+            // empty list alongside their view-only aggregates.
+            includeActivity
+                ? Activity.find().sort({ createdAt: -1 }).limit(8)
+                : Promise.resolve([]),
         ]);
 
         const countsByAgeLabel = new Map(ageGroups.map((row) => [row._id, row.count]));

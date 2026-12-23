@@ -69,6 +69,19 @@ const oauthApiBaseUrl = (process.env.OAUTH_API_BASE_URL || (!isProduction ? `htt
 const oauthClientUrl = (process.env.OAUTH_CLIENT_URL || (!isProduction ? "http://localhost:5173" : ""))
     .replace(/\/+$/, "");
 
+// Outbound SMTP for one-time password codes. Any provider works; the
+// defaults target Gmail's submission port (an App Password is required for
+// regular Gmail accounts). Secrets stay in the environment.
+const smtpPort = Number(process.env.SMTP_PORT) || 587;
+const smtpHost = process.env.SMTP_HOST || "";
+const smtpUser = process.env.SMTP_USER || "";
+const smtpPass = process.env.SMTP_PASS || "";
+
+// One-time code policy (all overridable for tests).
+const otpTtlMinutes = Number(process.env.OTP_TTL_MINUTES) || 10;
+const otpMaxAttempts = Number(process.env.OTP_MAX_ATTEMPTS) || 5;
+const otpCooldownSeconds = Number(process.env.OTP_COOLDOWN_SECONDS ?? 60);
+
 function oauthProvider(prefix, provider) {
     const clientId = process.env[`${prefix}_CLIENT_ID`] || "";
     const clientSecret = process.env[`${prefix}_CLIENT_SECRET`] || "";
@@ -101,6 +114,20 @@ module.exports = {
         oauthMax: Number(process.env.AUTH_RATE_LIMIT_OAUTH_MAX ?? 30),
     },
     clientOrigins,
+    smtp: {
+        host: smtpHost,
+        port: smtpPort,
+        secure: process.env.SMTP_SECURE === "true" || smtpPort === 465,
+        user: smtpUser,
+        pass: smtpPass,
+        from: process.env.SMTP_FROM || (smtpUser ? `StudentHub <${smtpUser}>` : ""),
+        enabled: Boolean(smtpHost && smtpUser && smtpPass),
+    },
+    otp: {
+        ttlMinutes: Math.max(1, otpTtlMinutes),
+        maxAttempts: Math.max(1, otpMaxAttempts),
+        cooldownSeconds: Math.max(0, otpCooldownSeconds),
+    },
     oauth: {
         clientUrl: oauthClientUrl,
         cookieDomain: process.env.OAUTH_COOKIE_DOMAIN || "",

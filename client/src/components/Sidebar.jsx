@@ -33,7 +33,14 @@ export const NAV_ITEMS = [
   { to: '/profile', label: 'Profile', icon: UserRound },
 ];
 
-const MEMBER_NAV_ITEMS = [{ to: '/profile', label: 'Profile', icon: UserRound }];
+/** Members get a read-only slice of the nav: view students, stats and
+ *  reports; every mutating module stays administrator-only. */
+const MEMBER_NAV_ITEMS = [
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/students', label: 'Students', icon: GraduationCap },
+  { to: '/reports', label: 'Reports', icon: FileText },
+  { to: '/profile', label: 'Profile', icon: UserRound },
+];
 
 /** Mobile-drawer links for a role. Student data is administrator-only. */
 export function navItemsFor(role) {
