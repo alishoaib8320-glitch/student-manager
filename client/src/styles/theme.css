@@ -5,6 +5,8 @@
   --surface: #ffffff;
   --surface-2: #f8fafc;
   --surface-3: #eef2f6;
+  --glass-surface: rgba(255, 255, 255, 0.62);
+  --glass-surface-soft: rgba(255, 255, 255, 0.44);
   --border: #dce3eb;
   --border-strong: #c3ceda;
   --text: #1b2735;
@@ -41,6 +43,8 @@
   --surface: #18212b;
   --surface-2: #1f2a35;
   --surface-3: #293542;
+  --glass-surface: rgba(24, 33, 43, 0.64);
+  --glass-surface-soft: rgba(31, 42, 53, 0.52);
   --border: #344250;
   --border-strong: #4b5c6e;
   --text: #ecf1f5;
@@ -434,4 +438,25 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 @media (max-width: 640px) {
   .sims-footer__tagline { display: none; }
   .sims-footer__meta { white-space: normal; }
+}
+
+/* Frosted-glass card surfaces so the fixed shader background reads through
+   the existing cards instead of being covered by solid white panels. */
+.card,
+.stat-card,
+.auth-card,
+.modal,
+.module-card,
+.student-feature__recent,
+.not-found {
+  background: var(--glass-surface);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+
+.detail-meta,
+.profile-summary,
+.table th,
+.auth-tabs {
+  background: var(--glass-surface-soft);
 }
