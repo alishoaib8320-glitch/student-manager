@@ -1,12 +1,19 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useRef } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { useGSAP } from '@gsap/react';
+import Lenis from 'lenis';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { getToken } from './api/client';
 import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
+import ShaderBackground from './components/ShaderBackground';
 import Spinner from './components/Spinner';
+
+gsap.registerPlugin(ScrollTrigger, useGSAP);
 
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
@@ -50,12 +57,56 @@ function NotFoundRoute() {
 }
 
 export default function App() {
+  const scrollProgressRef = useRef(0);
+  const velocityRef = useRef(0);
+  const reducedMotionRef = useRef(false);
+
+  useGSAP(() => {
+    const mm = gsap.matchMedia();
+
+    mm.add('(prefers-reduced-motion: reduce)', () => {
+      reducedMotionRef.current = true;
+      scrollProgressRef.current = 0;
+      velocityRef.current = 0;
+    });
+
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      reducedMotionRef.current = false;
+      const lenis = new Lenis({ smoothWheel: true });
+
+      lenis.on('scroll', (e) => {
+        scrollProgressRef.current = e.progress ?? 0;
+        velocityRef.current = e.velocity ?? 0;
+        ScrollTrigger.update();
+      });
+
+      const tick = (time) => {
+        lenis.raf(time * 1000);
+      };
+      gsap.ticker.add(tick);
+      gsap.ticker.lagSmoothing(0);
+
+      return () => {
+        gsap.ticker.remove(tick);
+        lenis.destroy();
+      };
+    });
+
+    return () => mm.revert();
+  }, []);
+
   return (
     <BrowserRouter>
       <AuthProvider>
         <ThemeProvider>
           <ToastProvider>
-            <Suspense fallback={<RouteLoading />}>
+            <ShaderBackground
+              scrollProgressRef={scrollProgressRef}
+              velocityRef={velocityRef}
+              reducedMotionRef={reducedMotionRef}
+            />
+            <div className="app-content-layer">
+              <Suspense fallback={<RouteLoading />}>
               <Routes>
                 <Route path="/login" element={<LoginPage />} />
 
@@ -95,6 +146,7 @@ export default function App() {
                 </Route>
               </Routes>
             </Suspense>
+            </div>
           </ToastProvider>
         </ThemeProvider>
       </AuthProvider>

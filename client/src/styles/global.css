@@ -133,6 +133,34 @@ body {
   transition: background-color var(--transition), color var(--transition);
 }
 
+.shader-bg-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.app-content-layer {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+}
+
+/* Lenis smooth-scroll base styles: theme.css sets html { scroll-behavior: smooth },
+   which must yield to Lenis while it is active. */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+html.lenis {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth iframe {
+  pointer-events: none;
+}
+
 img,
 svg {
   display: block;

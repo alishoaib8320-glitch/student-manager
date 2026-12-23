@@ -93,7 +93,7 @@ h1, h2, h3, h4,
 .link-btn:hover:not(:disabled) { color: var(--accent-hover); text-decoration: underline; text-underline-offset: 3px; }
 
 /* Horizontal sticky primary navigation; the drawer is for mobile only. */
-.app-shell { display: flex; min-height: 100vh; flex-direction: column; background: var(--bg); }
+.app-shell { display: flex; min-height: 100vh; flex-direction: column; background: transparent; }
 .sidebar { display: none; }
 .sidebar-overlay { display: none; }
 .app-main { display: flex; min-width: 0; min-height: 100vh; flex: 1; flex-direction: column; }
@@ -230,7 +230,7 @@ h1, h2, h3, h4,
 .toast { border-radius: 8px; }
 
 /* Login and registration: wordmark + focused form, no decorative art. */
-.auth-page { display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 34px 18px; background: var(--bg); }
+.auth-page { display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 34px 18px; background: transparent; }
 .auth-shell { width: min(100%, 430px); }
 .auth-wordmark { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 0 2px 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
 .auth-wordmark span:first-child { color: var(--text); font-size: 18px; font-weight: 700; letter-spacing: -0.035em; }
