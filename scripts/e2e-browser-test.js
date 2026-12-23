@@ -434,6 +434,44 @@ async function run() {
             await h.click(".auth-card .btn--block");
             await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`);
             check("authorized admin can enter the student dashboard", true);
+
+            // Interactive cards: a pointer move over a stat card (top-right
+            // area) sets the 3D tilt + spotlight CSS variables, and leaving
+            // the card clears them again.
+            await h.evaluate(`(() => {
+                const card = document.querySelector(".stat-card");
+                const rect = card.getBoundingClientRect();
+                card.dispatchEvent(new PointerEvent("pointermove", {
+                    bubbles: true,
+                    pointerType: "mouse",
+                    clientX: rect.left + rect.width * 0.85,
+                    clientY: rect.top + rect.height * 0.2,
+                }));
+                return true;
+            })()`);
+            await h.waitFor(`(() => {
+                const card = document.querySelector(".stat-card");
+                const tiltX = parseFloat(card.style.getPropertyValue("--card-tilt-x"));
+                const tiltY = parseFloat(card.style.getPropertyValue("--card-tilt-y"));
+                return (
+                    card.style.getPropertyValue("--card-glow") === "1" &&
+                    tiltX > 0 &&
+                    tiltY > 0 &&
+                    card.style.getPropertyValue("--card-mx") !== "" &&
+                    card.style.getPropertyValue("--card-my") !== ""
+                );
+            })()`);
+            await h.evaluate(`(() => {
+                const card = document.querySelector(".stat-card");
+                card.dispatchEvent(new PointerEvent("pointerout", {
+                    bubbles: true,
+                    pointerType: "mouse",
+                    relatedTarget: document.body,
+                }));
+                return true;
+            })()`);
+            await h.waitFor(`document.querySelector(".stat-card").style.getPropertyValue("--card-glow") === ""`);
+            check("cards respond to the pointer with 3D tilt and a cursor spotlight", true);
         });
 
         await step("dashboard shows real zeros with an empty state", async () => {

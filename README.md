@@ -199,7 +199,7 @@ your real data is untouched). It clicks through the real UI: register/login,
 dashboard, student create/search/sort/edit/delete with confirmation dialog,
 activity log, profile update, dark mode persistence, CSV download, logout,
 auth-guard redirects, the SPA 404 page, and asserts zero console errors -
-66 checks in total, including OAuth UI/error handling, student profile
+67 checks in total, including pointer-driven 3D card tilt/spotlight, OAuth UI/error handling, student profile
 form/tabs, member view-only access (a fresh registration lands on the
 view-only dashboard, sees only Dashboard/Students/Reports/Profile
 navigation, browses the student directory and a student profile without

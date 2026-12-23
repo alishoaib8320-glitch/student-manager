@@ -12,6 +12,7 @@ import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
 import ShaderBackground from './components/ShaderBackground';
 import Spinner from './components/Spinner';
+import useCardTilt from './hooks/useCardTilt';
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -60,6 +61,8 @@ export default function App() {
   const scrollProgressRef = useRef(0);
   const velocityRef = useRef(0);
   const reducedMotionRef = useRef(false);
+
+  useCardTilt();
 
   useGSAP(() => {
     const mm = gsap.matchMedia();

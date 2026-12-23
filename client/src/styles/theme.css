@@ -440,8 +440,29 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   .sims-footer__meta { white-space: normal; }
 }
 
-/* Frosted-glass card surfaces so the fixed shader background reads through
-   the existing cards instead of being covered by solid white panels. */
+/* Shader-synced card layer ---------------------------------------------- */
+/* Card surfaces share the background palette (indigo -> blue -> violet) and
+   respond to the pointer with a CSS 3D tilt, a cursor spotlight and lift. */
+:root {
+  --shader-indigo: #4f46e5;
+  --shader-blue: #2563eb;
+  --shader-violet: #7c3aed;
+  --card-accent: var(--shader-indigo);
+}
+
+/* Alternating accents keep card grids visually tied to the shader gradient. */
+.stat-grid > .stat-card:nth-child(3n + 2),
+.module-grid > .module-card:nth-child(3n + 2),
+.dashboard__grid > .card:nth-child(2n) {
+  --card-accent: var(--shader-blue);
+}
+
+.stat-grid > .stat-card:nth-child(3n),
+.module-grid > .module-card:nth-child(3n),
+.dashboard__grid > .card:nth-child(2n + 1) {
+  --card-accent: var(--shader-violet);
+}
+
 .card,
 .stat-card,
 .auth-card,
@@ -449,14 +470,123 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 .module-card,
 .student-feature__recent,
 .not-found {
-  background: var(--glass-surface);
+  position: relative;
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--card-accent) 10%, transparent),
+      transparent 45%,
+      color-mix(in srgb, var(--shader-violet) 9%, transparent)
+    ),
+    var(--glass-surface);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
   backdrop-filter: blur(14px) saturate(140%);
+  border-color: color-mix(in srgb, var(--card-accent) 18%, var(--border));
 }
 
+.card,
+.stat-card,
+.module-card,
+.auth-card,
+.student-feature__recent,
+.not-found {
+  --card-tilt-x: 0deg;
+  --card-tilt-y: 0deg;
+  --card-mx: 50%;
+  --card-my: 50%;
+  --card-glow: 0;
+  transform: perspective(1000px) rotateX(var(--card-tilt-x)) rotateY(var(--card-tilt-y));
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    box-shadow 220ms ease,
+    background-color 220ms ease;
+}
+
+.card::after,
+.stat-card::after,
+.module-card::after,
+.auth-card::after,
+.student-feature__recent::after,
+.not-found::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    260px circle at var(--card-mx) var(--card-my),
+    color-mix(in srgb, var(--card-accent) 24%, transparent),
+    transparent 72%
+  );
+  opacity: var(--card-glow);
+  transition: opacity 240ms ease;
+}
+
+.card:hover,
+.stat-card:hover,
+.module-card:hover,
+.auth-card:hover,
+.student-feature__recent:hover,
+.not-found:hover {
+  transform: perspective(1000px) rotateX(var(--card-tilt-x)) rotateY(var(--card-tilt-y)) translateY(-2px);
+  border-color: color-mix(in srgb, var(--card-accent) 55%, var(--border));
+  box-shadow:
+    0 18px 40px -22px color-mix(in srgb, var(--card-accent) 65%, transparent),
+    0 8px 20px -14px color-mix(in srgb, var(--shader-violet) 45%, transparent),
+    var(--shadow-card);
+}
+
+.stat-card__icon,
+.module-card__icon {
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease;
+}
+
+.stat-card:hover .stat-card__icon,
+.module-card:hover .module-card__icon {
+  transform: translateY(-2px) rotate(-5deg) scale(1.08);
+  box-shadow: 0 10px 20px -10px currentColor;
+}
+
+/* Nested panels stay soft glass without adding another blur layer. */
 .detail-meta,
 .profile-summary,
 .table th,
 .auth-tabs {
   background: var(--glass-surface-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .stat-card,
+  .module-card,
+  .auth-card,
+  .student-feature__recent,
+  .not-found,
+  .card:hover,
+  .stat-card:hover,
+  .module-card:hover,
+  .auth-card:hover,
+  .student-feature__recent:hover,
+  .not-found:hover {
+    transform: none;
+  }
+
+  .card::after,
+  .stat-card::after,
+  .module-card::after,
+  .auth-card::after,
+  .student-feature__recent::after,
+  .not-found::after {
+    opacity: 0;
+    transition: none;
+  }
+
+  .stat-card:hover .stat-card__icon,
+  .module-card:hover .module-card__icon {
+    transform: none;
+  }
 }
