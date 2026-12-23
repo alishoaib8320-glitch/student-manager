@@ -183,85 +183,126 @@ function ShaderPlane({ scrollProgressRef, velocityRef, reducedMotionRef, mouseRe
   );
 }
 
-function FloatingShapes({ scrollProgressRef, velocityRef, reducedMotionRef, mouseRef, pulseRef }) {
-  const icoRef = useRef(null);
-  const torusRef = useRef(null);
-  const octaRef = useRef(null);
+// Education-themed objects (graduation cap, open book, globe) built from
+// primitives. They only sway gently and follow the pointer slightly — no
+// continuous spinning/revolving — and freeze under prefers-reduced-motion.
+function EducationShapes({ velocityRef, reducedMotionRef, mouseRef, pulseRef }) {
+  const capRef = useRef(null);
+  const bookRef = useRef(null);
+  const globeRef = useRef(null);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     if (reducedMotionRef.current) return;
 
-    const velBoost = 1 + THREE.MathUtils.clamp(Math.abs(velocityRef.current ?? 0), 0, 2.5) * 1.4;
-    const scrollAngle = (scrollProgressRef.current ?? 0) * Math.PI * 1.5;
+    const t = state.clock.getElapsedTime();
+    const vel = THREE.MathUtils.clamp(Math.abs(velocityRef.current ?? 0), 0, 2.5);
+    const sway = 0.04 + vel * 0.015; // scroll speed widens the sway a touch
     const mx = mouseRef.current.x;
     const my = mouseRef.current.y;
-    const pulseScale = 1 + (pulseRef.current ?? 0) * 0.14;
+    const pulseScale = 1 + (pulseRef.current ?? 0) * 0.1;
 
-    if (icoRef.current) {
-      icoRef.current.rotation.x += dt * 0.25 * velBoost;
-      icoRef.current.rotation.y += dt * 0.35 * velBoost;
-      icoRef.current.position.x = THREE.MathUtils.lerp(icoRef.current.position.x, -2.0 + mx * 0.25, dt * 3);
-      icoRef.current.position.y = THREE.MathUtils.lerp(icoRef.current.position.y, 0.85 + my * 0.2, dt * 3);
-      icoRef.current.scale.setScalar(pulseScale);
+    if (capRef.current) {
+      const g = capRef.current;
+      g.position.x = THREE.MathUtils.lerp(g.position.x, -2.0 + mx * 0.25, dt * 3);
+      g.position.y = THREE.MathUtils.lerp(g.position.y, 0.85 + my * 0.2 + Math.sin(t * 0.9) * 0.06, dt * 3);
+      g.rotation.set(-0.15 + Math.sin(t * 0.7) * sway, 0.35 + Math.sin(t * 0.5) * sway, Math.cos(t * 0.6) * sway);
+      g.scale.setScalar(pulseScale);
     }
 
-    if (torusRef.current) {
-      torusRef.current.rotation.x = 0.6 + scrollAngle * 0.5 + my * 0.3;
-      torusRef.current.rotation.y += dt * 0.3 * velBoost;
-      torusRef.current.position.x = THREE.MathUtils.lerp(torusRef.current.position.x, 2.1 + mx * 0.3, dt * 3);
-      torusRef.current.position.y = THREE.MathUtils.lerp(torusRef.current.position.y, -0.55 + my * 0.22, dt * 3);
-      torusRef.current.scale.setScalar(pulseScale);
+    if (bookRef.current) {
+      const g = bookRef.current;
+      g.position.x = THREE.MathUtils.lerp(g.position.x, 2.1 + mx * 0.3, dt * 3);
+      g.position.y = THREE.MathUtils.lerp(g.position.y, -0.55 + my * 0.22 + Math.sin(t * 0.8 + 1.4) * 0.05, dt * 3);
+      g.rotation.set(-0.5 + Math.sin(t * 0.6 + 1.0) * sway, -0.3 + Math.cos(t * 0.55) * sway, Math.sin(t * 0.65 + 2.0) * sway);
+      g.scale.setScalar(pulseScale);
     }
 
-    if (octaRef.current) {
-      octaRef.current.rotation.y -= dt * 0.4 * velBoost;
-      octaRef.current.rotation.z = scrollAngle * 0.4 + mx * 0.25;
-      octaRef.current.position.x = THREE.MathUtils.lerp(octaRef.current.position.x, 1.55 - mx * 0.18, dt * 3);
-      octaRef.current.position.y = THREE.MathUtils.lerp(octaRef.current.position.y, 1.05 - my * 0.18, dt * 3);
+    if (globeRef.current) {
+      const g = globeRef.current;
+      g.position.x = THREE.MathUtils.lerp(g.position.x, 1.55 - mx * 0.18, dt * 3);
+      g.position.y = THREE.MathUtils.lerp(g.position.y, 1.05 - my * 0.18 + Math.sin(t * 0.75 + 2.6) * 0.05, dt * 3);
+      g.rotation.set(Math.sin(t * 0.55 + 0.8) * sway, 0.3 + Math.sin(t * 0.45) * sway, Math.cos(t * 0.5 + 1.2) * sway);
     }
   });
 
-  // Motion lives entirely in the useFrame above so prefers-reduced-motion can
-  // freeze every shape through reducedMotionRef (drei's <Float> would keep
-  // animating on its own clock regardless).
   return (
     <>
-      <mesh ref={icoRef} position={[-2.0, 0.85, -0.4]}>
-        <icosahedronGeometry args={[0.52, 1]} />
-        <meshStandardMaterial
-          color="#0f766e"
-          emissive="#0f766e"
-          emissiveIntensity={0.35}
-          wireframe
-          transparent
-          opacity={0.42}
-        />
-      </mesh>
+      {/* Graduation cap: flat board, skull cap, gold button + tassel */}
+      <group ref={capRef} position={[-2.0, 0.85, -0.4]}>
+        <mesh position={[0, 0.08, 0]} rotation={[-0.55, 0.78, 0]}>
+          <boxGeometry args={[1.0, 0.045, 1.0]} />
+          <meshStandardMaterial color="#0f766e" emissive="#0f766e" emissiveIntensity={0.18} transparent opacity={0.92} />
+        </mesh>
+        <mesh position={[0, -0.06, 0]}>
+          <cylinderGeometry args={[0.27, 0.31, 0.24, 24]} />
+          <meshStandardMaterial color="#0f766e" emissive="#0f766e" emissiveIntensity={0.12} transparent opacity={0.92} />
+        </mesh>
+        <mesh position={[0, -0.17, 0]}>
+          <cylinderGeometry args={[0.31, 0.33, 0.07, 24]} />
+          <meshStandardMaterial color="#134e4a" transparent opacity={0.92} />
+        </mesh>
+        <mesh position={[0, 0.13, 0]}>
+          <sphereGeometry args={[0.055, 12, 12]} />
+          <meshStandardMaterial color="#d97706" emissive="#d97706" emissiveIntensity={0.25} transparent opacity={0.95} />
+        </mesh>
+        <mesh position={[0.38, -0.08, 0.38]}>
+          <cylinderGeometry args={[0.016, 0.016, 0.34, 8]} />
+          <meshStandardMaterial color="#d97706" emissive="#d97706" emissiveIntensity={0.2} transparent opacity={0.95} />
+        </mesh>
+        <mesh position={[0.38, -0.3, 0.38]}>
+          <cylinderGeometry args={[0.025, 0.06, 0.16, 12]} />
+          <meshStandardMaterial color="#d97706" emissive="#d97706" emissiveIntensity={0.2} transparent opacity={0.95} />
+        </mesh>
+      </group>
 
-      <mesh ref={torusRef} position={[2.1, -0.55, -0.6]}>
-        <torusGeometry args={[0.45, 0.14, 16, 48]} />
-        <meshStandardMaterial
-          color="#047857"
-          emissive="#047857"
-          emissiveIntensity={0.3}
-          wireframe
-          transparent
-          opacity={0.36}
-        />
-      </mesh>
+      {/* Open book: emerald covers, cream pages, spine */}
+      <group ref={bookRef} position={[2.1, -0.55, -0.6]}>
+        <mesh position={[-0.27, 0, 0]} rotation={[0, 0, 0.16]}>
+          <boxGeometry args={[0.58, 0.035, 0.8]} />
+          <meshStandardMaterial color="#047857" emissive="#047857" emissiveIntensity={0.18} transparent opacity={0.92} />
+        </mesh>
+        <mesh position={[0.27, 0, 0]} rotation={[0, 0, -0.16]}>
+          <boxGeometry args={[0.58, 0.035, 0.8]} />
+          <meshStandardMaterial color="#047857" emissive="#047857" emissiveIntensity={0.18} transparent opacity={0.92} />
+        </mesh>
+        <mesh position={[-0.25, 0.035, 0]} rotation={[0, 0, 0.16]}>
+          <boxGeometry args={[0.52, 0.045, 0.72]} />
+          <meshStandardMaterial color="#fef3c7" emissive="#f59e0b" emissiveIntensity={0.08} transparent opacity={0.95} />
+        </mesh>
+        <mesh position={[0.25, 0.035, 0]} rotation={[0, 0, -0.16]}>
+          <boxGeometry args={[0.52, 0.045, 0.72]} />
+          <meshStandardMaterial color="#fef3c7" emissive="#f59e0b" emissiveIntensity={0.08} transparent opacity={0.95} />
+        </mesh>
+        <mesh position={[0, -0.01, 0]}>
+          <boxGeometry args={[0.06, 0.05, 0.8]} />
+          <meshStandardMaterial color="#065f46" transparent opacity={0.95} />
+        </mesh>
+      </group>
 
-      <mesh ref={octaRef} position={[1.55, 1.05, -1.2]}>
-        <octahedronGeometry args={[0.36, 0]} />
-        <meshStandardMaterial
-          color="#0e7490"
-          emissive="#0e7490"
-          emissiveIntensity={0.35}
-          wireframe
-          transparent
-          opacity={0.34}
-        />
-      </mesh>
+      {/* Globe on a stand: wireframe sphere, tilted meridian ring, stem + base */}
+      <group ref={globeRef} position={[1.55, 1.05, -1.2]}>
+        <mesh>
+          <sphereGeometry args={[0.42, 24, 18]} />
+          <meshStandardMaterial color="#0e7490" emissive="#0e7490" emissiveIntensity={0.3} wireframe transparent opacity={0.5} />
+        </mesh>
+        <mesh>
+          <sphereGeometry args={[0.4, 24, 18]} />
+          <meshStandardMaterial color="#0e7490" transparent opacity={0.12} />
+        </mesh>
+        <mesh rotation={[0.4, 0.3, 0.5]}>
+          <torusGeometry args={[0.46, 0.014, 10, 48]} />
+          <meshStandardMaterial color="#155e75" emissive="#155e75" emissiveIntensity={0.2} transparent opacity={0.65} />
+        </mesh>
+        <mesh position={[0, -0.55, 0]}>
+          <cylinderGeometry args={[0.03, 0.03, 0.35, 12]} />
+          <meshStandardMaterial color="#134e4a" transparent opacity={0.9} />
+        </mesh>
+        <mesh position={[0, -0.74, 0]}>
+          <cylinderGeometry args={[0.22, 0.26, 0.06, 24]} />
+          <meshStandardMaterial color="#134e4a" transparent opacity={0.9} />
+        </mesh>
+      </group>
     </>
   );
 }
@@ -352,8 +393,7 @@ export default function ShaderBackground({ scrollProgressRef, velocityRef, reduc
           mouseRef={mouseRef}
           pulseRef={pulseRef}
         />
-        <FloatingShapes
-          scrollProgressRef={scrollProgressRef}
+        <EducationShapes
           velocityRef={velocityRef}
           reducedMotionRef={reducedMotionRef}
           mouseRef={mouseRef}

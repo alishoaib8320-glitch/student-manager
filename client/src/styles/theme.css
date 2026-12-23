@@ -6,7 +6,7 @@
   --surface-2: #f8fafc;
   --surface-3: #eef2f6;
   --card-base: #ffffff;
-  --card-tint: 18%;
+  --card-tint: 34%;
   --border: #dce3eb;
   --border-strong: #c3ceda;
   --text: #1b2735;
@@ -44,7 +44,7 @@
   --surface-2: #1f2a35;
   --surface-3: #293542;
   --card-base: #18212b;
-  --card-tint: 32%;
+  --card-tint: 48%;
   --border: #344250;
   --border-strong: #4b5c6e;
   --text: #ecf1f5;
@@ -562,7 +562,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 .profile-summary,
 .table th,
 .auth-tabs {
-  background: color-mix(in srgb, var(--card-accent, var(--shader-teal)) 12%, var(--surface-2));
+  background: color-mix(in srgb, var(--card-accent, var(--shader-teal)) 18%, var(--surface-2));
 }
 
 /* Header and footer bookend the layout in the same solid shader gradient the
