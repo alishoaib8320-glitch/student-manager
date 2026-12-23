@@ -5,8 +5,8 @@
   --surface: #ffffff;
   --surface-2: #f8fafc;
   --surface-3: #eef2f6;
-  --glass-surface: rgba(255, 255, 255, 0.62);
-  --glass-surface-soft: rgba(255, 255, 255, 0.44);
+  --card-base: #ffffff;
+  --card-tint: 18%;
   --border: #dce3eb;
   --border-strong: #c3ceda;
   --text: #1b2735;
@@ -43,8 +43,8 @@
   --surface: #18212b;
   --surface-2: #1f2a35;
   --surface-3: #293542;
-  --glass-surface: rgba(24, 33, 43, 0.64);
-  --glass-surface-soft: rgba(31, 42, 53, 0.52);
+  --card-base: #18212b;
+  --card-tint: 32%;
   --border: #344250;
   --border-strong: #4b5c6e;
   --text: #ecf1f5;
@@ -463,25 +463,30 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   --card-accent: var(--shader-violet);
 }
 
+/* Data cards are fully opaque: a solid shader-tinted surface (no see-through
+   translucency), blended diagonally from the card accent toward violet. */
 .card,
 .stat-card,
 .auth-card,
-.modal,
 .module-card,
 .student-feature__recent,
 .not-found {
   position: relative;
-  background:
-    linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--card-accent) 10%, transparent),
-      transparent 45%,
-      color-mix(in srgb, var(--shader-violet) 9%, transparent)
-    ),
-    var(--glass-surface);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  backdrop-filter: blur(14px) saturate(140%);
-  border-color: color-mix(in srgb, var(--card-accent) 18%, var(--border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--card-accent) var(--card-tint), var(--card-base)),
+    color-mix(in srgb, var(--shader-violet) calc(var(--card-tint) - 4%), var(--card-base))
+  );
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: color-mix(in srgb, var(--card-accent) 38%, var(--border));
+}
+
+/* Dialogs stay on the plain solid surface for maximum readability. */
+.modal {
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .card,
@@ -551,12 +556,151 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   box-shadow: 0 10px 20px -10px currentColor;
 }
 
-/* Nested panels stay soft glass without adding another blur layer. */
+/* Nested panels are a lighter solid tint of the parent card's accent. */
 .detail-meta,
 .profile-summary,
 .table th,
 .auth-tabs {
-  background: var(--glass-surface-soft);
+  background: color-mix(in srgb, var(--card-accent, var(--shader-indigo)) 12%, var(--surface-2));
+}
+
+/* Header and footer bookend the layout in the same solid shader gradient the
+   data cards are tinted from, so the whole shell reads as one palette. */
+.topbar {
+  color: #ffffff;
+  background: linear-gradient(90deg, var(--shader-indigo), var(--shader-blue) 52%, var(--shader-violet));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.topbar .topbar__brand {
+  color: #ffffff;
+}
+
+.topbar .topbar__brand:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.topbar .topbar__logo-mark {
+  color: var(--shader-indigo);
+  background: #ffffff;
+}
+
+.topbar .topbar__link {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.topbar .topbar__link:hover {
+  color: #ffffff;
+}
+
+.topbar .topbar__link.is-active {
+  color: #ffffff;
+}
+
+.topbar .topbar__link.is-active::after {
+  background: #ffffff;
+}
+
+.topbar .topbar__menu-btn {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.topbar .topbar__menu-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.topbar .topbar__search {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.topbar .topbar__search-input {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.topbar .topbar__search-input::placeholder {
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.topbar .topbar__search-input:hover {
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+.topbar .topbar__search-input:focus {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.35);
+}
+
+.topbar .icon-btn {
+  color: #ffffff;
+}
+
+.topbar .user-chip {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.topbar .user-chip:hover {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+.topbar .user-chip .avatar {
+  color: var(--shader-indigo);
+  background: #ffffff;
+}
+
+/* Dropdowns anchored in the header keep their own solid light surfaces. */
+.topbar .user-menu,
+.topbar .notif-panel {
+  color: var(--text);
+}
+
+.app-footer {
+  color: rgba(255, 255, 255, 0.85);
+  background: linear-gradient(90deg, var(--shader-violet), var(--shader-blue) 52%, var(--shader-indigo));
+  border-top: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.app-footer span:first-child {
+  color: #ffffff;
+}
+
+.app-footer span.sims-footer__mark {
+  color: var(--shader-violet);
+  background: #ffffff;
+}
+
+.sims-footer__name {
+  color: #ffffff;
+}
+
+.sims-footer__tagline {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.sims-footer__links a,
+.sims-footer__link-btn {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.sims-footer__links a:hover,
+.sims-footer__link-btn:hover {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sims-footer__meta {
+  color: rgba(255, 255, 255, 0.75);
 }
 
 @media (prefers-reduced-motion: reduce) {

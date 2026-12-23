@@ -22,7 +22,7 @@
 .student-profile-hero__eyebrow { margin-bottom: 7px; color: var(--text-3); font: 8px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; }
 .student-profile-hero .detail-hero__name { margin-bottom: 2px; }
 /* .student-profile-overview is a nested .detail-meta panel: it inherits the
-   soft glass background from theme.css instead of adding another blur layer. */
+   solid tinted background from theme.css instead of adding another layer. */
 .student-profile-tabs-wrap { border-top: 1px solid var(--border); }
 .student-profile-tabs { display: flex; align-items: stretch; gap: 2px; overflow-x: auto; padding: 0 22px; border-bottom: 1px solid var(--border); scrollbar-width: thin; }
 .student-profile-tabs__tab { position: relative; flex: 0 0 auto; min-height: 49px; padding: 0 13px; color: var(--text-3); font: 9px var(--mono); letter-spacing: 0.09em; text-transform: uppercase; white-space: nowrap; }
