@@ -145,8 +145,10 @@ export default function Topbar({ onMenuClick }) {
           <span className="topbar__logo-mark" aria-hidden="true">
             <GraduationCap size={17} />
           </span>
-          <span>StudentHub</span>
-          {user?.instituteName ? <span className="topbar__institute">{user.instituteName}</span> : null}
+          <span className="topbar__brand-text">
+            <span className="topbar__brand-name">StudentHub</span>
+            {user?.instituteName ? <span className="topbar__institute">{user.instituteName}</span> : null}
+          </span>
         </Link>
       </div>
 
