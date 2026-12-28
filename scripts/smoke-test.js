@@ -122,6 +122,8 @@ function startServer() {
             // The OTP flows issue several codes/verifies per account in one
             // run; give the shared password budget room for them.
             AUTH_RATE_LIMIT_PASSWORD_MAX: "60",
+            // Registration happens for every scenario account in one run.
+            AUTH_RATE_LIMIT_REGISTER_MAX: "60",
             // Force the dev OTP path (code returned in the response) even if
             // the developer shell happens to define SMTP credentials.
             SMTP_HOST: "",
@@ -342,9 +344,10 @@ async function testOAuthCallbackFlow(provider) {
         );
         const decoded = jwt.verify(exchangeResponse.body.token, config.jwt.secret);
         check(
-            `${provider} exchange creates a passwordless user session with the least-privilege role`,
+            `${provider} exchange creates a passwordless session as admin of its own new institute`,
             exchangeResponse.statusCode === 200 && decoded.id === exchangeResponse.body.user.id &&
-                decoded.role === "user" && exchangeResponse.body.user.hasPassword === false &&
+                decoded.role === "admin" && Boolean(exchangeResponse.body.user.instituteId) &&
+                exchangeResponse.body.user.hasPassword === false &&
                 exchangeResponse.body.user.authProviders.includes(provider)
         );
 
@@ -397,8 +400,9 @@ async function testOAuthIdentityPersistence() {
             verified: true,
         });
         check(
-            "OAuth-only account is created without a password or elevated role",
-            created.created && !created.user.password && created.user.role === "user" &&
+            "OAuth-only account is created without a password, as admin of its own new institute",
+            created.created && !created.user.password && created.user.role === "admin" &&
+                Boolean(created.user.instituteId) &&
                 created.user.authProviders.length === 1 && created.user.authProviders[0] === "github"
         );
 
@@ -444,7 +448,7 @@ async function testOAuthIdentityPersistence() {
 
         const oauthStudents = await request("GET", "/students", { token: oauthToken });
         check(
-            "OAuth member session can read student records (view-only)",
+            "OAuth admin session can read its own institute's student records",
             oauthStudents.status === 200 && Array.isArray(oauthStudents.body.students)
         );
         const oauthStudentWrite = await request("POST", "/students", {
@@ -452,8 +456,8 @@ async function testOAuthIdentityPersistence() {
             body: { name: "OAuth Created", age: 20, grade: "10" },
         });
         check(
-            "OAuth member session cannot change student records",
-            oauthStudentWrite.status === 403 && oauthStudentWrite.body.code === "FORBIDDEN"
+            "OAuth institute admin can create students in their own institute",
+            oauthStudentWrite.status === 201
         );
 
         const oauthLogout = await request("POST", "/auth/logout", { token: oauthToken });
@@ -546,7 +550,7 @@ async function runTests() {
 
     // --- registration ------------------------------------------------------
     response = await request("POST", "/auth/register", {
-        body: { name: "Smoke Tester", email, password: PASSWORD },
+        body: { name: "Smoke Tester", email, password: PASSWORD, instituteMode: "create", instituteName: "Smoke Institute" },
     });
     check(
         "register returns 201 with token and user",
@@ -564,26 +568,56 @@ async function runTests() {
         !("students" in response.body) &&
             !("student" in response.body) &&
             Object.keys(response.body.user || {}).every((key) =>
-                ["id", "name", "email", "role", "authProviders", "hasPassword", "createdAt"].includes(key)
+                ["id", "name", "email", "role", "instituteId", "instituteName", "instituteCode", "authProviders", "hasPassword", "createdAt"].includes(key)
             )
     );
 
     const registeredToken = response.body.token;
+    const smokeInstituteId = response.body.user?.instituteId;
+    const smokeInstituteCode = response.body.user?.instituteCode;
+    check(
+        "creating an institute makes the creator its admin with an invite code",
+        response.body.user?.role === "admin" &&
+            response.body.user?.instituteName === "Smoke Institute" &&
+            typeof smokeInstituteId === "string" &&
+            typeof smokeInstituteCode === "string" &&
+            smokeInstituteCode.length === 8
+    );
 
-    response = await request("GET", "/students", { token: registeredToken });
+    const memberEmail = `member-${Date.now()}@example.com`;
+    response = await request("POST", "/auth/register", {
+        body: {
+            name: "Smoke Member",
+            email: memberEmail,
+            password: PASSWORD,
+            instituteMode: "join",
+            inviteCode: smokeInstituteCode,
+        },
+    });
+    check(
+        "joining with an invite code registers a member of that institute",
+        response.status === 201 &&
+            response.body.user?.role === "user" &&
+            response.body.user?.instituteId === smokeInstituteId &&
+            response.body.user?.instituteName === "Smoke Institute" &&
+            response.body.user?.instituteCode == null
+    );
+    const memberToken = response.body?.token;
+
+    response = await request("GET", "/students", { token: memberToken });
     check(
         "signed-in member can list student records (view-only)",
         response.status === 200 && Array.isArray(response.body.students)
     );
-    response = await request("GET", "/students/000000000000000000000000", { token: registeredToken });
+    response = await request("GET", "/students/000000000000000000000000", { token: memberToken });
     check(
         "member reaches the not-found handler instead of being forbidden",
         response.status === 404
     );
-    response = await request("GET", "/students/grades", { token: registeredToken });
+    response = await request("GET", "/students/grades", { token: memberToken });
     check("member can read grade filters", response.status === 200 && Array.isArray(response.body.grades));
     response = await request("POST", "/students", {
-        token: registeredToken,
+        token: memberToken,
         body: { name: "Member Created", age: 15, grade: "10" },
     });
     check(
@@ -591,17 +625,17 @@ async function runTests() {
         response.status === 403 && response.body?.code === "FORBIDDEN"
     );
     response = await request("PUT", "/students/000000000000000000000000", {
-        token: registeredToken,
+        token: memberToken,
         body: { name: "Member Edited" },
     });
     check("non-admin member cannot update a student", response.status === 403);
     response = await request("DELETE", "/students/000000000000000000000000", {
-        token: registeredToken,
+        token: memberToken,
     });
     check("non-admin member cannot delete a student", response.status === 403);
-    response = await request("GET", "/students/export", { token: registeredToken });
+    response = await request("GET", "/students/export", { token: memberToken });
     check("non-admin user cannot export student records", response.status === 403);
-    response = await request("GET", "/stats/dashboard", { token: registeredToken });
+    response = await request("GET", "/stats/dashboard", { token: memberToken });
     check(
         "member can read dashboard analytics (view-only, no activity feed)",
         response.status === 200 &&
@@ -609,26 +643,26 @@ async function runTests() {
             Array.isArray(response.body.recentActivity) &&
             response.body.recentActivity.length === 0
     );
-    response = await request("GET", "/activity", { token: registeredToken });
+    response = await request("GET", "/activity", { token: memberToken });
     check("non-admin user cannot read activity that contains student data", response.status === 403);
     response = await request("PATCH", "/auth/profile", {
-        token: registeredToken,
+        token: memberToken,
         body: { name: "Smoke Tester", role: "admin" },
     });
     check("profile updates cannot promote the signed-in user", response.status === 200 && response.body.user.role === "user");
 
     response = await request("POST", "/auth/register", {
-        body: { name: "Duplicate", email, password: PASSWORD },
+        body: { name: "Duplicate", email, password: PASSWORD, instituteMode: "join", inviteCode: smokeInstituteCode },
     });
     check("duplicate email is rejected with 409", response.status === 409);
 
     response = await request("POST", "/auth/register", {
-        body: { name: "Duplicate", email: email.toUpperCase(), password: PASSWORD },
+        body: { name: "Duplicate", email: email.toUpperCase(), password: PASSWORD, instituteMode: "join", inviteCode: smokeInstituteCode },
     });
     check("email uniqueness is case-insensitive", response.status === 409);
 
     response = await request("POST", "/auth/register", {
-        body: { name: "Short", email: `short-${Date.now()}@example.com`, password: "tiny" },
+        body: { name: "Short", email: `short-${Date.now()}@example.com`, password: "tiny", instituteMode: "join", inviteCode: smokeInstituteCode },
     });
     check(
         "short password is rejected",
@@ -636,7 +670,7 @@ async function runTests() {
     );
 
     response = await request("POST", "/auth/register", {
-        body: { name: "Bad Email", email: "not-an-email", password: PASSWORD },
+        body: { name: "Bad Email", email: "not-an-email", password: PASSWORD, instituteMode: "join", inviteCode: smokeInstituteCode },
     });
     check(
         "invalid email is rejected",
@@ -648,6 +682,8 @@ async function runTests() {
             name: "Sneaky Admin",
             email: `admin-${Date.now()}@example.com`,
             password: PASSWORD,
+            instituteMode: "join",
+            inviteCode: smokeInstituteCode,
             role: "admin",
         },
     });
@@ -1000,7 +1036,7 @@ async function runTests() {
     // --- account settings (profile / password / roles) -------------------
     const secondEmail = `second-${Date.now()}@example.com`;
     response = await request("POST", "/auth/register", {
-        body: { name: "Second User", email: secondEmail, password: PASSWORD },
+        body: { name: "Second User", email: secondEmail, password: PASSWORD, instituteMode: "join", inviteCode: smokeInstituteCode },
     });
     check("second account registers", response.status === 201);
     const secondToken = response.body?.token;
@@ -1096,7 +1132,7 @@ async function runTests() {
     // --- forgot password: emailed code, no session required --------------
     const forgotEmail = `forgot-${Date.now()}@example.com`;
     response = await request("POST", "/auth/register", {
-        body: { name: "Forgot User", email: forgotEmail, password: PASSWORD },
+        body: { name: "Forgot User", email: forgotEmail, password: PASSWORD, instituteMode: "join", inviteCode: smokeInstituteCode },
     });
     check("forgot-flow account registers", response.status === 201);
     const forgotToken = response.body?.token;
@@ -1153,7 +1189,7 @@ async function runTests() {
     // --- OTP brute-force protection --------------------------------------
     const lockEmail = `lock-${Date.now()}@example.com`;
     response = await request("POST", "/auth/register", {
-        body: { name: "Lock User", email: lockEmail, password: PASSWORD },
+        body: { name: "Lock User", email: lockEmail, password: PASSWORD, instituteMode: "join", inviteCode: smokeInstituteCode },
     });
     check("lockout-flow account registers", response.status === 201);
     const lockToken = response.body?.token;
@@ -1189,7 +1225,7 @@ async function runTests() {
     // --- sessions: logout / revocation / logout-all ------------------------
     const sessionEmail = `session-${Date.now()}@example.com`;
     response = await request("POST", "/auth/register", {
-        body: { name: "Session User", email: sessionEmail, password: PASSWORD },
+        body: { name: "Session User", email: sessionEmail, password: PASSWORD, instituteMode: "join", inviteCode: smokeInstituteCode },
     });
     check("session test account registers", response.status === 201);
     const sessionUserId = response.body?.user?.id;
@@ -1291,7 +1327,7 @@ async function runTests() {
 
     const deletedEmail = `deleted-${Date.now()}@example.com`;
     response = await request("POST", "/auth/register", {
-        body: { name: "Deleted User", email: deletedEmail, password: PASSWORD },
+        body: { name: "Deleted User", email: deletedEmail, password: PASSWORD, instituteMode: "join", inviteCode: smokeInstituteCode },
     });
     const deletedToken = response.body?.token;
     await deleteSmokeUser(deletedEmail);
@@ -1460,6 +1496,109 @@ async function runTests() {
     check("login was logged", actions.includes("auth.login"));
     check("password change was logged", actions.includes("user.password_change"));
     check("password reset was logged", actions.includes("user.password_reset"));
+
+    // --- multi-tenancy: institutes are fully isolated --------------------
+    const outsiderEmail = `outsider-${Date.now()}@example.com`;
+    response = await request("POST", "/auth/register", {
+        body: {
+            name: "Outsider",
+            email: outsiderEmail,
+            password: PASSWORD,
+            instituteMode: "create",
+            instituteName: "Other Institute",
+        },
+    });
+    check(
+        "a second institute can be created by registering",
+        response.status === 201 &&
+            response.body.user?.role === "admin" &&
+            response.body.user?.instituteName === "Other Institute"
+    );
+    const outsiderToken = response.body?.token;
+
+    response = await request("GET", "/students", { token: outsiderToken });
+    check(
+        "another institute's admin sees an empty student list",
+        response.status === 200 && response.body.pagination.total === 0
+    );
+
+    response = await request("GET", `/students/${searchId}`, { token: outsiderToken });
+    check("another institute cannot open our student by id", response.status === 404);
+
+    response = await request("PUT", `/students/${searchId}`, {
+        token: outsiderToken,
+        body: { name: "Hijacked Name" },
+    });
+    check("another institute cannot edit our student", response.status === 404);
+
+    response = await request("DELETE", `/students/${searchId}`, { token: outsiderToken });
+    check("another institute cannot delete our student", response.status === 404);
+
+    response = await request("GET", "/stats/dashboard", { token: outsiderToken });
+    check(
+        "another institute's dashboard stats are scoped to zero",
+        response.status === 200 && response.body.totals.students === 0
+    );
+
+    response = await request("GET", "/students/grades", { token: outsiderToken });
+    check(
+        "another institute's grade filter is empty",
+        response.status === 200 && Array.isArray(response.body.grades) && response.body.grades.length === 0
+    );
+
+    response = await request("GET", "/auth/users", { token: outsiderToken });
+    check(
+        "another institute's admin lists only their own users",
+        response.status === 200 &&
+            response.body.users.some((u) => u.email === outsiderEmail) &&
+            response.body.users.every((u) => u.email !== email)
+    );
+
+    response = await request("GET", "/activity", { token: outsiderToken });
+    check(
+        "another institute's activity log contains none of our events",
+        response.status === 200 && response.body.items.every((i) => i.user?.email !== email)
+    );
+
+    const mainStudent = await request("GET", `/students/${searchId}`, { token });
+    const sharedStudentId = mainStudent.body?.admissionInfo?.studentId;
+    response = await request("POST", "/students", {
+        token: outsiderToken,
+        body: { name: "Outsider Student", age: 16, grade: "10", admissionInfo: { studentId: sharedStudentId } },
+    });
+    check(
+        "the same student ID can exist in two institutes",
+        response.status === 201 && response.body?.admissionInfo?.studentId === sharedStudentId
+    );
+
+    response = await request("POST", "/auth/register", {
+        body: {
+            name: "Bad Code",
+            email: `badcode-${Date.now()}@example.com`,
+            password: PASSWORD,
+            instituteMode: "join",
+            inviteCode: "NOPE1234",
+        },
+    });
+    check(
+        "joining with an unknown invite code is rejected",
+        response.status === 400 && response.body.errors?.[0]?.field === "inviteCode"
+    );
+
+    response = await request("PATCH", "/auth/institute", {
+        token: memberToken,
+        body: { name: "Member Rename Attempt" },
+    });
+    check("a non-admin member cannot rename the institute", response.status === 403);
+
+    response = await request("PATCH", "/auth/institute", {
+        token: outsiderToken,
+        body: { name: "Renamed Institute" },
+    });
+    check(
+        "an institute admin can rename their own institute",
+        response.status === 200 && response.body.institute?.name === "Renamed Institute"
+    );
 
     // --- rate limiting on login -----------------------------------------
     const limitedEmail = `limited-${Date.now()}@example.com`;

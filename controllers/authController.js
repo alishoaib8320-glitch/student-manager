@@ -1,9 +1,11 @@
+const crypto = require("node:crypto");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
 
 const User = require("../models/User");
 const Session = require("../models/Session");
 const OtpCode = require("../models/OtpCode");
+const Institute = require("../models/Institute");
 const config = require("../config");
 const activity = require("../services/activity");
 const mailer = require("../services/mailer");
@@ -35,10 +37,55 @@ function toPublicUser(user) {
         name: user.name,
         email: user.email,
         role: user.role || "user",
+        instituteId: user.instituteId ? user.instituteId.toString() : null,
         authProviders,
         hasPassword: authProviders.includes("password"),
         createdAt: user.createdAt,
     };
+}
+
+const INSTITUTE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+function generateInstituteCode() {
+    return Array.from(
+        { length: 8 },
+        () => INSTITUTE_CODE_ALPHABET[crypto.randomInt(INSTITUTE_CODE_ALPHABET.length)]
+    ).join("");
+}
+
+async function createInstituteWithRetry(name, createdBy = null) {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+        try {
+            return await Institute.create({ name, code: generateInstituteCode(), createdBy });
+        } catch (err) {
+            if (!err || err.code !== 11000) throw err;
+            lastErr = err;
+        }
+    }
+    throw lastErr || new Error("Could not allocate an institute code.");
+}
+
+/**
+ * Public user plus institute display fields. The invite code is only exposed
+ * to institute admins (they are the ones who share it with new members).
+ */
+async function toPublicUserWithInstitute(user) {
+    const pub = toPublicUser(user);
+    pub.instituteName = null;
+    pub.instituteCode = null;
+
+    if (user.instituteId) {
+        const institute = await Institute.findById(user.instituteId).select("name code").lean();
+        if (institute) {
+            pub.instituteName = institute.name;
+            if (user.role === "admin") {
+                pub.instituteCode = institute.code;
+            }
+        }
+    }
+
+    return pub;
 }
 
 /**
@@ -91,12 +138,33 @@ function emailTaken(res) {
 }
 
 // REGISTER --------------------------------------------------------------
+// Self-service multi-tenancy: the registrant either creates a new institute
+// (and becomes its admin) or joins an existing one with its invite code (as
+// a member). A request can never choose its own role or institute id.
 async function register(req, res, next) {
+    let createdInstitute = null;
     try {
         const { errors, values } = validateRegistration(req.body);
 
         if (errors.length > 0) {
             return validationError(res, errors);
+        }
+
+        const body = req.body && typeof req.body === "object" ? req.body : {};
+        const modeInput = typeof body.instituteMode === "string" ? body.instituteMode.trim().toLowerCase() : "";
+        const inviteCode = typeof body.inviteCode === "string" ? body.inviteCode.trim().toUpperCase() : "";
+        const instituteName = typeof body.instituteName === "string" ? body.instituteName.trim() : "";
+        const mode = modeInput === "join" || (!modeInput && inviteCode) ? "join" : "create";
+
+        const instituteErrors = [];
+        if (mode === "join" && !inviteCode) {
+            instituteErrors.push({ field: "inviteCode", message: "Enter your institute invite code." });
+        }
+        if (mode === "create" && instituteName && (instituteName.length < 2 || instituteName.length > 120)) {
+            instituteErrors.push({ field: "instituteName", message: "Institute name must be 2–120 characters." });
+        }
+        if (instituteErrors.length > 0) {
+            return validationError(res, instituteErrors);
         }
 
         const existingUser = await User.exists({ email: values.email });
@@ -105,15 +173,44 @@ async function register(req, res, next) {
             return emailTaken(res);
         }
 
+        let institute;
+        let role = "user";
+
+        if (mode === "join") {
+            institute = await Institute.findOne({ code: inviteCode });
+            if (!institute) {
+                return validationError(res, [
+                    { field: "inviteCode", message: "No institute found with that code. Check it and try again." },
+                ]);
+            }
+        } else {
+            institute = await createInstituteWithRetry(instituteName || `${values.name} Institute`, null);
+            createdInstitute = institute;
+            role = "admin";
+        }
+
         const hashedPassword = await bcrypt.hash(values.password, config.bcryptRounds);
 
-        // Only name/email/password are ever taken from the request, so a
-        // client cannot register itself with role: "admin".
-        const user = await User.create({
-            name: values.name,
-            email: values.email,
-            password: hashedPassword,
-        });
+        let user;
+        try {
+            user = await User.create({
+                name: values.name,
+                email: values.email,
+                password: hashedPassword,
+                role,
+                instituteId: institute._id,
+            });
+        } catch (err) {
+            // Do not leave an empty institute behind if the account failed.
+            if (createdInstitute) {
+                await Institute.deleteOne({ _id: createdInstitute._id }).catch(() => {});
+            }
+            throw err;
+        }
+
+        if (createdInstitute) {
+            await Institute.updateOne({ _id: institute._id }, { $set: { createdBy: user._id } });
+        }
 
         await activity.record({
             user,
@@ -126,7 +223,7 @@ async function register(req, res, next) {
         return res.status(201).json({
             message: "User registered successfully",
             token: await signToken(user),
-            user: toPublicUser(user),
+            user: await toPublicUserWithInstitute(user),
         });
     } catch (err) {
         // Two simultaneous registrations can pass the exists() check; the
@@ -195,7 +292,7 @@ async function login(req, res, next) {
         return res.status(200).json({
             message: "Login successful",
             token: await signToken(user),
-            user: toPublicUser(user),
+            user: await toPublicUserWithInstitute(user),
         });
     } catch (err) {
         return next(err);
@@ -221,7 +318,7 @@ async function me(req, res, next) {
             });
         }
 
-        return res.status(200).json({ user: toPublicUser(user) });
+        return res.status(200).json({ user: await toPublicUserWithInstitute(user) });
     } catch (err) {
         return next(err);
     }
@@ -283,7 +380,7 @@ async function updateProfile(req, res, next) {
 
         return res.status(200).json({
             message: "Profile updated.",
-            user: toPublicUser(user),
+            user: await toPublicUserWithInstitute(user),
         });
     } catch (err) {
         return next(err);
@@ -680,9 +777,47 @@ async function logoutAll(req, res, next) {
 }
 
 // LIST USERS (admin only) ----------------------------------------------
+// INSTITUTE (own institute only; admin route) -----------------------------
+async function updateInstitute(req, res, next) {
+    try {
+        const name = typeof (req.body && req.body.name) === "string" ? req.body.name.trim() : "";
+
+        if (name.length < 2 || name.length > 120) {
+            return validationError(res, [{ field: "name", message: "Institute name must be 2–120 characters." }]);
+        }
+
+        if (!req.user.instituteId) {
+            return res.status(400).json({
+                message: "Your account is not linked to an institute.",
+                code: "INSTITUTE_REQUIRED",
+            });
+        }
+
+        const institute = await Institute.findByIdAndUpdate(
+            req.user.instituteId,
+            { $set: { name } },
+            { returnDocument: "after", runValidators: true }
+        );
+
+        if (!institute) {
+            return res.status(404).json({ message: "Institute not found.", code: "INSTITUTE_NOT_FOUND" });
+        }
+
+        const user = await User.findById(req.user.id);
+
+        return res.status(200).json({
+            message: "Institute updated.",
+            institute: { id: institute._id.toString(), name: institute.name, code: institute.code },
+            user: user ? await toPublicUserWithInstitute(user) : undefined,
+        });
+    } catch (err) {
+        return next(err);
+    }
+}
+
 async function listUsers(req, res, next) {
     try {
-        const users = await User.find()
+        const users = await User.find({ instituteId: req.user.instituteId || null })
             .select("name email role createdAt")
             .sort({ createdAt: -1 });
 
@@ -707,6 +842,7 @@ module.exports = {
     logout,
     logoutAll,
     updateProfile,
+    updateInstitute,
     requestPasswordOtp,
     verifyPasswordOtp,
     requestPasswordReset,
@@ -714,4 +850,6 @@ module.exports = {
     listUsers,
     signToken,
     toPublicUser,
+    toPublicUserWithInstitute,
+    createInstituteWithRetry,
 };

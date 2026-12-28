@@ -63,7 +63,15 @@ account (profile name/email and password). In MongoDB, promote an account with
 ## Authentication
 
 - `POST /auth/register` hashes with bcrypt (cost from `BCRYPT_ROUNDS`) and
-  returns a signed JWT plus the public user object.
+  returns a signed JWT plus the public user object. Registration is
+  per-institute: `instituteMode: "create"` with `instituteName` creates a new
+  institute and makes the registrant its admin; `instituteMode: "join"` with
+  `inviteCode` joins an existing institute as a member. Every user, student,
+  activity entry and statistic is scoped to its institute, so institutes
+  cannot see or change each other's data (cross-institute ids read as 404,
+  and student IDs are unique per institute). Pre-tenancy databases are
+  backfilled into a Default Institute with
+  `npm run migrate:institutes -- --apply`.
 - `POST /auth/login` verifies the password and returns a token.
 - The SPA stores the token in `localStorage` (`sm_token`) and sends it as
   `Authorization: Bearer <token>` on every request.
@@ -103,17 +111,18 @@ e.g. `RATE_LIMITED`, `EMAIL_TAKEN`, `TOKEN_EXPIRED`, `FORBIDDEN`).
 
 | Method   | Route                  | Auth  | Description                                        |
 | -------- | ---------------------- | ----- | -------------------------------------------------- |
-| `POST`   | `/auth/register`       | No    | Create account → `{ token, user }`                 |
+| `POST`   | `/auth/register`       | No    | Create account in a new institute (becomes its admin) or join one by invite code (member) → `{ token, user }` |
 | `POST`   | `/auth/login`          | No    | Log in → `{ token, user }`                         |
 | `GET`    | `/auth/me`             | Yes   | Current user                                       |
 | `POST`   | `/auth/logout`         | Yes   | Revoke the current session (idempotent, no password needed) |
 | `POST`   | `/auth/logout-all`     | Yes   | Revoke all sessions belonging to the signed-in user |
 | `PATCH`  | `/auth/profile`        | Yes   | Update name/email                                  |
+| `PATCH`  | `/auth/institute`      | Admin | Rename your own institute → `{ institute, user }`  |
 | `POST`   | `/auth/password/otp`   | Yes   | Email a 6-digit code to change the signed-in account's password |
 | `POST`   | `/auth/password/verify`| Yes   | `{ code, newPassword }` - apply the password change |
 | `POST`   | `/auth/password/forgot`| No    | `{ email }` - email a reset code (always answers generically) |
 | `POST`   | `/auth/password/reset` | No    | `{ email, code, newPassword }` - set a new password, revoke all sessions |
-| `GET`    | `/auth/users`          | Admin | List accounts                                      |
+| `GET`    | `/auth/users`          | Admin | List accounts in your institute                    |
 | `GET`    | `/students`            | Any   | List: `?search=&grade=&sortBy=name|age|createdAt&order=asc|desc&page=&limit=` → `{ students, pagination }` |
 | `POST`   | `/students`            | Admin | Create required `name`, `age`, `grade` plus optional profile blocks |
 | `GET`    | `/students/grades`     | Any   | Distinct grades (filter dropdown)                  |
@@ -158,6 +167,8 @@ it leaves all existing fields and timestamps untouched:
 ```bash
 npm run migrate:student-profiles                 # inspect the target database; no changes
 npm run migrate:student-profiles -- --apply      # explicitly backfill IDs
+npm run migrate:institutes                       # dry run: report pre-tenancy documents
+npm run migrate:institutes -- --apply            # create Default Institute + backfill instituteId
 ```
 
 Confirm `MONGO_URI` points to the intended database before using `--apply`.
@@ -170,7 +181,7 @@ npm test
 ```
 
 `scripts/smoke-test.js` starts the real server against a throwaway
-`student_manager_smoke` database on port 8099, runs 172 checks (auth, Google/GitHub
+`student_manager_smoke` database on port 8099, runs 187 checks (auth, Google/GitHub
 OAuth callback flows, Phase 1 student profiles and validation, rate limiting,
 CRUD, search/sort/pagination, CSV export, dashboard stats, activity log,
 the email-OTP password flows - issue/verify, wrong code, single-use code,
@@ -182,6 +193,9 @@ CSV export, the activity log and the users page stay admin-only, including
 member/faculty/student/demoted-admin reads and admin access to complete
 profiles, plus session management: logout without a password, backend
 revocation of logged-out tokens, logout-all isolation between users,
+per-institute data isolation (create/join registration with invite codes,
+cross-institute reads/writes returning empty/404, student IDs unique per
+institute, institute-scoped users/activity/stats/export, institute rename),
 password-change revocation of other sessions, and disabled/deleted account
 rejection), then drops the database. MongoDB must be running.
 
@@ -199,14 +213,17 @@ your real data is untouched). It clicks through the real UI: register/login,
 dashboard, student create/search/sort/edit/delete with confirmation dialog,
 activity log, profile update, dark mode persistence, CSV download, logout,
 auth-guard redirects, the SPA 404 page, and asserts zero console errors -
-67 checks in total, including pointer-driven 3D card tilt/spotlight, OAuth UI/error handling, student profile
-form/tabs, member view-only access (a fresh registration lands on the
+69 checks in total, including pointer-driven 3D card tilt/spotlight, OAuth UI/error handling, student profile
+form/tabs, institute creation/joining (the creator becomes its admin and
+sees the invite code on the Users page; a member joining with that code
+lands on the
 view-only dashboard, sees only Dashboard/Students/Reports/Profile
 navigation, browses the student directory and a student profile without
 create/edit/export controls, gets a view-only reports page, sees the
 not-found state instead of access denial for a missing student, and is
 still denied the create/edit/activity/users routes, and an administrator
-must be promoted in the database before admin access works), the emailed
+must be promoted in the database before a joined member gains admin
+access), the emailed
 OTP password change (dev banner surfaces the code, a wrong code shows the
 error without signing out, the correct code applies the new password),
 backend revocation of logged-out tokens (a replayed token is rejected),
@@ -321,4 +338,4 @@ password; they continue to sign in through their provider.
 
 See `git log` - the baseline commit is the original plain HTML/CSS/JS
 version; the MERN rewrite was built on top of it incrementally, keeping the
-35 original API checks green throughout (now 172).
+35 original API checks green throughout (now 187).

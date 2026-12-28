@@ -53,6 +53,16 @@ const UserSchema = new mongoose.Schema(
             default: "user",
         },
 
+        // The institute this account belongs to. Every student/activity query
+        // is scoped by it, so institutes never see each other's data. Null
+        // only for pre-migration legacy accounts (see migrate-institutes).
+        instituteId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Institute",
+            index: true,
+            default: null,
+        },
+
         // Set (to a date) to disable an account without deleting it. The
         // auth middleware rejects tokens for disabled accounts on every
         // request, so existing sessions stop working immediately.

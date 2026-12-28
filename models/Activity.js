@@ -33,6 +33,14 @@ const activitySchema = new mongoose.Schema(
             maxlength: 300,
         },
 
+        // Tenant scope: the actor's institute at the time of the event.
+        instituteId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Institute",
+            index: true,
+            default: null,
+        },
+
         user: {
             name: { type: String, default: "", maxlength: 80 },
             email: { type: String, default: "", maxlength: 254 },

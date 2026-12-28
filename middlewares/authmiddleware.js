@@ -72,7 +72,7 @@ const authMiddleware = async (req, res, next) => {
             Session.findOne({ tokenHash: hashSessionId(decoded.sid) })
                 .select("_id user expiresAt revokedAt")
                 .lean(),
-            User.findById(decoded.id).select("role disabledAt").lean(),
+            User.findById(decoded.id).select("role disabledAt instituteId").lean(),
         ]);
 
         if (!account) {
@@ -94,6 +94,7 @@ const authMiddleware = async (req, res, next) => {
         req.user = {
             id: decoded.id,
             role: account.role || "user",
+            instituteId: account.instituteId ? String(account.instituteId) : null,
             sessionId: session._id.toString(),
         };
 

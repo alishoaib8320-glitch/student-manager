@@ -14,9 +14,11 @@ async function listActivity(req, res, next) {
             ? Math.min(MAX_LIMIT, Math.max(1, rawLimit))
             : DEFAULT_LIMIT;
 
+        const scope = { instituteId: req.user && req.user.instituteId ? req.user.instituteId : null };
+
         const [total, items] = await Promise.all([
-            Activity.countDocuments(),
-            Activity.find()
+            Activity.countDocuments(scope),
+            Activity.find(scope)
                 .sort({ createdAt: -1 })
                 .skip((page - 1) * limit)
                 .limit(limit),

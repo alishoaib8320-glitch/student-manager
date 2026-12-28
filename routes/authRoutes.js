@@ -65,6 +65,9 @@ router.post("/logout-all", authMiddleware, authController.logoutAll);
 // PROFILE - change name/email on the signed-in account
 router.patch("/profile", authMiddleware, authController.updateProfile);
 
+// INSTITUTE - rename the signed-in admin's own institute
+router.patch("/institute", authMiddleware, requireRole("admin"), authController.updateInstitute);
+
 // PASSWORD (OTP) - a code is emailed to the account address; no old
 // password is ever typed. The forgot/reset pair works without a session
 // for people who cannot sign in at all.

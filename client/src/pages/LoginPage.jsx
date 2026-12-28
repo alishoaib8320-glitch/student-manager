@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Github, LockKeyhole, Mail, RefreshCw, UserRound } from 'lucide-react';
+import { Building2, Github, KeyRound, LockKeyhole, Mail, RefreshCw, UserRound } from 'lucide-react';
 import { forgotPassword, getOAuthProviders, resetPassword } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -16,6 +16,13 @@ function validate(fields) {
     const name = fields.name.trim();
     if (!name) errors.name = 'Name is required.';
     else if (name.length < 2 || name.length > 80) errors.name = 'Name must be 2–80 characters.';
+    if (fields.instituteMode === 'join') {
+      if (!fields.inviteCode?.trim()) errors.inviteCode = 'Institute invite code is required.';
+    } else {
+      const instituteName = fields.instituteName?.trim() || '';
+      if (!instituteName) errors.instituteName = 'Institute name is required.';
+      else if (instituteName.length < 2 || instituteName.length > 120) errors.instituteName = 'Institute name must be 2–120 characters.';
+    }
   }
   if (!fields.email.trim()) errors.email = 'Email is required.';
   else if (!EMAIL_RE.test(fields.email.trim())) errors.email = 'Enter a valid email address.';
@@ -51,7 +58,8 @@ export default function LoginPage() {
   const oauthTicket = new URLSearchParams(window.location.hash.slice(1)).get('oauth_ticket');
 
   const [mode, setMode] = useState('login');
-  const [values, setValues] = useState({ name: '', email: '', password: '' });
+  const [instituteMode, setInstituteMode] = useState('create');
+  const [values, setValues] = useState({ name: '', email: '', password: '', instituteName: '', inviteCode: '' });
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -241,7 +249,7 @@ export default function LoginPage() {
     }
 
     // --- login / register ----------------------------------------------
-    const clientErrors = validate({ ...values, mode });
+    const clientErrors = validate({ ...values, mode, instituteMode });
     setErrors(clientErrors);
     setFormError(null);
     if (Object.values(clientErrors).some(Boolean)) return;
@@ -252,7 +260,11 @@ export default function LoginPage() {
         const data = await login(values.email.trim(), values.password);
         pushToast(data?.message || 'Welcome back!', 'success');
       } else {
-        const data = await register(values.name.trim(), values.email.trim(), values.password);
+        const data = await register(values.name.trim(), values.email.trim(), values.password, {
+          instituteMode,
+          instituteName: values.instituteName.trim(),
+          inviteCode: values.inviteCode.trim().toUpperCase(),
+        });
         pushToast(data?.message || 'Account created successfully.', 'success');
       }
       navigate('/', { replace: true });
@@ -356,6 +368,79 @@ export default function LoginPage() {
                 </div>
               )}
             </FormField>
+          ) : null}
+
+          {mode === 'register' ? (
+            <>
+              <div className="auth-tabs" role="tablist" aria-label="Institute">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={instituteMode === 'create'}
+                  className={`auth-tabs__tab${instituteMode === 'create' ? ' auth-tabs__tab--active' : ''}`}
+                  onClick={() => setInstituteMode('create')}
+                  disabled={busy}
+                >
+                  Create institute
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={instituteMode === 'join'}
+                  className={`auth-tabs__tab${instituteMode === 'join' ? ' auth-tabs__tab--active' : ''}`}
+                  onClick={() => setInstituteMode('join')}
+                  disabled={busy}
+                >
+                  Join institute
+                </button>
+              </div>
+
+              {instituteMode === 'create' ? (
+                <FormField label="Institute name" id="auth-institute-name" required error={errors.instituteName} hint="You will be this institute's admin.">
+                  {({ id, describedBy, invalid }) => (
+                    <div className="input-icon">
+                      <Building2 size={16} aria-hidden="true" />
+                      <input
+                        className={`input${invalid ? ' input--invalid' : ''}`}
+                        id={id}
+                        name="instituteName"
+                        type="text"
+                        value={values.instituteName}
+                        onChange={setField('instituteName')}
+                        placeholder="e.g. Sunrise College"
+                        autoComplete="organization"
+                        aria-describedby={describedBy}
+                        aria-invalid={invalid || undefined}
+                        disabled={busy}
+                      />
+                    </div>
+                  )}
+                </FormField>
+              ) : (
+                <FormField label="Institute invite code" id="auth-institute-code" required error={errors.inviteCode} hint="Ask your institute admin for the code.">
+                  {({ id, describedBy, invalid }) => (
+                    <div className="input-icon">
+                      <KeyRound size={16} aria-hidden="true" />
+                      <input
+                        className={`input${invalid ? ' input--invalid' : ''}`}
+                        id={id}
+                        name="inviteCode"
+                        type="text"
+                        autoCapitalize="characters"
+                        spellCheck={false}
+                        value={values.inviteCode}
+                        onChange={setField('inviteCode')}
+                        placeholder="e.g. AB12CD34"
+                        autoComplete="off"
+                        aria-describedby={describedBy}
+                        aria-invalid={invalid || undefined}
+                        disabled={busy}
+                      />
+                    </div>
+                  )}
+                </FormField>
+              )}
+            </>
           ) : null}
 
           <FormField label="Email" id="auth-email" required error={errors.email}>

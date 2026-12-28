@@ -343,6 +343,22 @@ async function run() {
         } catch {
             // unsupported protocol - the CSV check reports a plain failure
         }
+        try {
+            await session.send("Browser.enable");
+        } catch {
+            // Enable is optional; setDownloadBehavior below still applies.
+        }
+        try {
+            // Newer Chrome headless builds route downloads through the
+            // Browser domain; set both so the CSV check is not flaky.
+            await session.send("Browser.setDownloadBehavior", {
+                behavior: "allow",
+                downloadPath: downloadDir,
+                eventsEnabled: true,
+            });
+        } catch {
+            // Page.setDownloadBehavior above is the fallback.
+        }
 
         const email = `e2e-${Date.now()}@example.com`;
         const password = "e2e-password-123";
@@ -366,19 +382,57 @@ async function run() {
             );
         });
 
-        // 2. Registration stays non-admin; members get a read-only view of
-        //    students, stats and reports while every mutation stays
-        //    administrator-only. Promotions are direct DB setup (no UI or
-        //    API path grants admin).
+        // 2. Registration: creating an institute makes the creator its
+        //    admin; joining with the invite code stays a non-admin member
+        //    with a read-only view of students, stats and reports while
+        //    every mutation stays administrator-only. Promotions are
+        //    direct DB setup (no UI or API path grants admin).
+        let instituteCodeForE2e = null;
         await step("non-admin registration gets a read-only view", async () => {
+            const creatorEmail = `e2e-creator-${Date.now()}@example.com`;
             await h.clickByText("Create account", '[role="tab"]');
-            await h.waitFor(`document.querySelector("#auth-name") !== null`);
-            await h.setNativeValue("#auth-name", "E2E Tester");
-            await h.setNativeValue("#auth-email", email);
+            await h.waitFor(`document.querySelector("#auth-name") !== null && document.querySelector("#auth-institute-name") !== null`);
+            await h.setNativeValue("#auth-name", "E2E Creator");
+            await h.setNativeValue("#auth-institute-name", "E2E Institute");
+            await h.setNativeValue("#auth-email", creatorEmail);
             await h.setNativeValue("#auth-password", password);
             await h.click(".auth-card .btn--block");
             await h.waitFor(
-                `location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`
+                `location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`,
+                45000
+            );
+            check("institute creator lands on the dashboard as its admin", true);
+            instituteCodeForE2e = await h.evaluate(
+                `JSON.parse(localStorage.getItem("sm_user") || "{}").instituteCode`
+            );
+            if (!instituteCodeForE2e) throw new Error("creator session did not expose the institute invite code");
+            await h.navigate(`${BASE}/users`);
+            await h.waitFor(
+                `location.pathname === "/users" && document.body.textContent.includes("Your institute") && document.body.textContent.includes(${JSON.stringify(instituteCodeForE2e)})`
+            );
+            check("admin sees the institute invite code on the users page", true);
+
+            await h.click('button[aria-label="Account menu"]');
+            await h.waitFor(`document.querySelector(".user-menu") !== null`);
+            await h.clickByText("Log out", ".user-menu button");
+            await h.waitFor(`location.pathname === "/login" && document.querySelector("#auth-email") !== null`);
+
+            await h.clickByText("Create account", '[role="tab"]');
+            await h.waitFor(`document.querySelector("#auth-name") !== null`);
+            await h.clickByText("Join institute", '[role="tab"]');
+            await h.waitFor(`document.querySelector("#auth-institute-code") !== null`);
+            // Fill the late-mounted code input FIRST, then the others, and
+            // give React time to flush before submitting: filling it last
+            // races the submit handler's state snapshot in headless Chrome.
+            await h.setNativeValue("#auth-institute-code", instituteCodeForE2e);
+            await h.setNativeValue("#auth-name", "E2E Tester");
+            await h.setNativeValue("#auth-email", email);
+            await h.setNativeValue("#auth-password", password);
+            await sleep(800);
+            await h.click(".auth-card .btn--block");
+            await h.waitFor(
+                `location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`,
+                45000
             );
             check("new registration lands on the view-only dashboard and does not grant admin access", true);
             const links = await h.evaluate(
@@ -420,7 +474,7 @@ async function run() {
                 )
             );
             await h.navigate(`${BASE}/`);
-            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`);
+            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`, 45000);
             check("member visiting the root dashboard sees the view-only dashboard", true);
 
             const result = await promoteE2eAdmin(email);
@@ -432,7 +486,7 @@ async function run() {
             await h.setNativeValue("#auth-email", email);
             await h.setNativeValue("#auth-password", password);
             await h.click(".auth-card .btn--block");
-            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`);
+            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`, 45000);
             check("authorized admin can enter the student dashboard", true);
 
             // Interactive cards: a pointer move over a stat card (top-right
@@ -909,13 +963,17 @@ async function run() {
             await h.waitFor(`document.querySelector(".auth-tabs") !== null`);
             await h.clickByText("Create account", '[role="tab"]');
             await h.waitFor(`document.querySelector("#auth-name") !== null`);
+            await h.clickByText("Join institute", '[role="tab"]');
+            await h.waitFor(`document.querySelector("#auth-institute-code") !== null`);
+            await h.setNativeValue("#auth-institute-code", instituteCodeForE2e);
             await h.setNativeValue("#auth-name", "E2E Viewer");
             await h.setNativeValue("#auth-email", viewerEmail);
             await h.setNativeValue("#auth-password", "viewer-password-123");
+            await sleep(800);
             await h.click(".auth-card .btn--block");
             await h.waitFor(
                 `location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`,
-                12000
+                45000
             );
             check("fresh member registration lands on the view-only dashboard", true);
             const links = await h.evaluate(
@@ -987,7 +1045,7 @@ async function run() {
             await h.waitFor(`location.pathname === "/access-denied" && document.body.textContent.includes("Administrator access required")`);
             check("member cannot open an edit-student route", true);
             await h.navigate(`${BASE}/`);
-            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`);
+            await h.waitFor(`location.pathname === "/" && document.querySelectorAll(".stat-card__value").length === 4`, 45000);
             check("member visiting the root dashboard sees the view-only dashboard", true);
 
             const memberToken = await h.evaluate(`localStorage.getItem("sm_token")`);

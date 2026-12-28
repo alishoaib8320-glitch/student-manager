@@ -13,7 +13,7 @@ async function record({ req, user, action, entity, entityId, description }) {
         let actor = user;
 
         if (!actor && req && req.user && req.user.id) {
-            actor = await User.findById(req.user.id).select("name email").lean();
+            actor = await User.findById(req.user.id).select("name email instituteId").lean();
         }
 
         if (!actor) {
@@ -25,6 +25,7 @@ async function record({ req, user, action, entity, entityId, description }) {
             entity,
             entityId: entityId ? String(entityId) : "",
             description,
+            instituteId: actor.instituteId || (req && req.user ? req.user.instituteId : undefined) || undefined,
             user: {
                 name: actor.name || "",
                 email: actor.email || "",

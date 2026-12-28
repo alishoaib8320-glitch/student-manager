@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Student = require("../models/Student");
 const Activity = require("../models/Activity");
 
@@ -38,6 +39,15 @@ async function dashboard(req, res, next) {
         const windowStart = startOfWindow();
 
         const includeActivity = Boolean(req.user && req.user.role === "admin");
+        // Aggregations do not cast a string instituteId to ObjectId in
+        // $match the way find/countDocuments do, so scope with a real
+        // ObjectId here (find/count accept it unchanged as well).
+        const scope = {
+            instituteId:
+                req.user && req.user.instituteId && mongoose.Types.ObjectId.isValid(req.user.instituteId)
+                    ? new mongoose.Types.ObjectId(req.user.instituteId)
+                    : null,
+        };
 
         const [
             totalStudents,
@@ -48,15 +58,18 @@ async function dashboard(req, res, next) {
             recentStudents,
             recentActivity,
         ] = await Promise.all([
-            Student.countDocuments(),
+            Student.countDocuments(scope),
             Student.aggregate([
+                { $match: scope },
                 { $group: { _id: null, avgAge: { $avg: "$age" } } },
             ]),
             Student.aggregate([
+                { $match: scope },
                 { $group: { _id: "$grade", count: { $sum: 1 } } },
                 { $sort: { count: -1, _id: 1 } },
             ]),
             Student.aggregate([
+                { $match: scope },
                 {
                     $group: {
                         _id: {
@@ -74,7 +87,7 @@ async function dashboard(req, res, next) {
                 },
             ]),
             Student.aggregate([
-                { $match: { createdAt: { $gte: windowStart } } },
+                { $match: { ...scope, createdAt: { $gte: windowStart } } },
                 {
                     $group: {
                         _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
@@ -82,12 +95,12 @@ async function dashboard(req, res, next) {
                     },
                 },
             ]),
-            Student.find().sort({ createdAt: -1 }).limit(5),
+            Student.find(scope).sort({ createdAt: -1 }).limit(5),
             // The activity feed describes who did what across the system, so
             // it is only fetched for administrators; members receive an
             // empty list alongside their view-only aggregates.
             includeActivity
-                ? Activity.find().sort({ createdAt: -1 }).limit(8)
+                ? Activity.find(scope).sort({ createdAt: -1 }).limit(8)
                 : Promise.resolve([]),
         ]);
 

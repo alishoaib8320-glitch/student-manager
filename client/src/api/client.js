@@ -165,10 +165,17 @@ export async function login(email, password) {
   return data;
 }
 
-export async function register(name, email, password) {
+export async function register(name, email, password, institute = {}) {
   const data = await request('/auth/register', {
     method: 'POST',
-    body: { name, email, password },
+    body: {
+      name,
+      email,
+      password,
+      instituteMode: institute.instituteMode || undefined,
+      instituteName: institute.instituteName || undefined,
+      inviteCode: institute.inviteCode || undefined,
+    },
     auth: false,
   });
   if (data && data.token && data.user) setSession(data.token, data.user);
@@ -211,6 +218,13 @@ export async function updateProfile(fields) {
   return withMessage(
     request('/auth/profile', { method: 'PATCH', body: fields }),
     'Could not update your profile.'
+  );
+}
+
+export async function updateInstitute(name) {
+  return withMessage(
+    request('/auth/institute', { method: 'PATCH', body: { name } }),
+    'Could not update your institute.'
   );
 }
 

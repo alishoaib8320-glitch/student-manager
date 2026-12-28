@@ -100,6 +100,15 @@ const studentSchema = new mongoose.Schema(
             maxlength: [30, "Grade must be at most 30 characters"],
         },
 
+        // Owning institute (tenant). Set from the creating admin's account;
+        // clients can never choose it in a request body.
+        instituteId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Institute",
+            index: true,
+            default: null,
+        },
+
         // Optional blocks keep all existing student documents valid and keep
         // unrelated academic history out of this core student record.
         personalInfo: { type: personalInfoSchema, default: undefined },
@@ -114,10 +123,13 @@ const studentSchema = new mongoose.Schema(
 studentSchema.index({ name: 1 });
 studentSchema.index({ grade: 1 });
 studentSchema.index({ createdAt: -1 });
+// Student IDs are unique per institute, not globally: two institutes may
+// both have a STU-2026-00001.
 studentSchema.index(
-    { "admissionInfo.studentId": 1 },
-    { unique: true, sparse: true, name: "student_admission_id_unique" }
+    { instituteId: 1, "admissionInfo.studentId": 1 },
+    { unique: true, sparse: true, name: "student_institute_admission_id_unique" }
 );
+studentSchema.index({ instituteId: 1, createdAt: -1 });
 studentSchema.index({ "admissionInfo.rollNumber": 1 });
 studentSchema.index({ "academicInfo.department": 1, "academicInfo.course": 1 });
 

@@ -146,6 +146,7 @@ export default function Topbar({ onMenuClick }) {
             <GraduationCap size={17} />
           </span>
           <span>StudentHub</span>
+          {user?.instituteName ? <span className="topbar__institute">{user.instituteName}</span> : null}
         </Link>
       </div>
 

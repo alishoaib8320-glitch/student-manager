@@ -26,6 +26,9 @@ const Student = require("../models/Student");
 
 const DEMO_COUNT = 500;
 const DEMO_ID_PATTERN = /^STU-\d{4}-\d{5}$/;
+// Demo students belong to this account's institute (multi-tenancy). Run
+// `npm run migrate:institutes -- --apply` first on a pre-tenancy database.
+const OWNER_EMAIL = (process.env.OWNER_EMAIL || "shoaibali8320@gmail.com").toLowerCase();
 
 const apply = process.argv.includes("--apply");
 const force = process.argv.includes("--force");
@@ -249,7 +252,20 @@ async function run() {
             return;
         }
 
+        const owner = await mongoose.connection.db
+            .collection("users")
+            .findOne({ email: OWNER_EMAIL }, { projection: { instituteId: 1 } });
+        if (!owner || !owner.instituteId) {
+            console.log(
+                `No institute found for ${OWNER_EMAIL}. Run \`npm run migrate:institutes -- --apply\` first, then seed again.`
+            );
+            return;
+        }
+
         const records = await buildStudents(DEMO_COUNT);
+        for (const record of records) {
+            record.instituteId = owner.instituteId;
+        }
         console.log(`Demo students ready: ${records.length}`);
         console.log(`Sample: ${JSON.stringify(records[0], null, 2)}`);
 

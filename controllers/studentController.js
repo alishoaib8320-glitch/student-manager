@@ -47,6 +47,12 @@ function isDuplicateStudentId(err) {
     );
 }
 
+// Every student query is scoped to the signed-in user's institute, so one
+// institute's records are invisible (404/empty) to every other institute.
+function instituteScope(req) {
+    return { instituteId: req.user && req.user.instituteId ? req.user.instituteId : null };
+}
+
 /**
  * Shared parsing for the list and CSV-export endpoints: search, grade
  * filter, sorting and pagination are validated and clamped here so both
@@ -91,10 +97,11 @@ function parseListQuery(query = {}) {
 async function listStudents(req, res, next) {
     try {
         const { filter, sortBy, order, page, limit } = parseListQuery(req.query);
+        const scopedFilter = { ...filter, ...instituteScope(req) };
 
         const [total, students] = await Promise.all([
-            Student.countDocuments(filter),
-            Student.find(filter)
+            Student.countDocuments(scopedFilter),
+            Student.find(scopedFilter)
                 .sort({ [sortBy]: order })
                 .collation({ locale: "en", strength: 2 })
                 .skip((page - 1) * limit)
@@ -118,7 +125,7 @@ async function listStudents(req, res, next) {
 // DISTINCT GRADES (filter dropdown) -------------------------------------
 async function listGrades(req, res, next) {
     try {
-        const grades = await Student.distinct("grade");
+        const grades = await Student.distinct("grade", instituteScope(req));
         grades.sort((a, b) =>
             a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })
         );
@@ -134,7 +141,7 @@ async function exportStudents(req, res, next) {
     try {
         const { filter } = parseListQuery(req.query);
 
-        const students = await Student.find(filter)
+        const students = await Student.find({ ...filter, ...instituteScope(req) })
             .sort({ name: 1 })
             .collation({ locale: "en", strength: 2 })
             .lean();
@@ -169,6 +176,8 @@ async function createStudent(req, res, next) {
         if (!data.admissionInfo.enrollmentStatus) {
             data.admissionInfo.enrollmentStatus = "active";
         }
+        // Tenant ownership always comes from the signed-in account.
+        data.instituteId = req.user && req.user.instituteId ? req.user.instituteId : null;
 
         let student;
         try {
@@ -199,7 +208,7 @@ async function getStudent(req, res, next) {
             return invalidId(res);
         }
 
-        const student = await Student.findById(req.params.id);
+        const student = await Student.findOne({ _id: req.params.id, ...instituteScope(req) });
 
         if (!student) {
             return notFound(res);
@@ -244,10 +253,14 @@ async function updateStudent(req, res, next) {
 
         let student;
         try {
-            student = await Student.findByIdAndUpdate(req.params.id, update, {
-                returnDocument: "after",
-                runValidators: true,
-            });
+            student = await Student.findOneAndUpdate(
+                { _id: req.params.id, ...instituteScope(req) },
+                update,
+                {
+                    returnDocument: "after",
+                    runValidators: true,
+                }
+            );
         } catch (err) {
             if (isDuplicateStudentId(err)) return duplicateStudentId(res);
             throw err;
@@ -278,7 +291,7 @@ async function deleteStudent(req, res, next) {
             return invalidId(res);
         }
 
-        const student = await Student.findByIdAndDelete(req.params.id);
+        const student = await Student.findOneAndDelete({ _id: req.params.id, ...instituteScope(req) });
 
         if (!student) {
             return notFound(res);

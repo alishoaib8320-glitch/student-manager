@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ShieldCheck, Users as UsersIcon } from 'lucide-react';
 import { listUsers } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import Badge from '../components/Badge';
 import EmptyState from '../components/EmptyState';
 import ErrorState from '../components/ErrorState';
+import FormField from '../components/FormField';
 
 function formatDate(iso) {
   if (!iso) return '—';
@@ -40,9 +43,37 @@ function TableSkeleton() {
 }
 
 export default function UsersPage() {
+  const { user, updateInstitute } = useAuth();
+  const { pushToast } = useToast();
   const [users, setUsers] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [instituteName, setInstituteName] = useState('');
+  const [instituteError, setInstituteError] = useState(null);
+  const [savingInstitute, setSavingInstitute] = useState(false);
+
+  useEffect(() => {
+    setInstituteName(user?.instituteName || '');
+  }, [user?.instituteName]);
+
+  const saveInstitute = async (event) => {
+    event.preventDefault();
+    const name = instituteName.trim();
+    if (name.length < 2 || name.length > 120) {
+      setInstituteError('Institute name must be 2–120 characters.');
+      return;
+    }
+    setInstituteError(null);
+    setSavingInstitute(true);
+    try {
+      await updateInstitute(name);
+      pushToast('Institute updated.', 'success');
+    } catch (err) {
+      pushToast(err?.message || 'Could not update your institute.', 'error');
+    } finally {
+      setSavingInstitute(false);
+    }
+  };
 
   const load = useCallback(() => {
     setLoading(true);
@@ -90,6 +121,53 @@ export default function UsersPage() {
 
   return (
     <div className="page">
+      {user?.instituteName ? (
+        <div className="card">
+          <div className="card__body">
+            <h2 className="card__title">Your institute</h2>
+            <p className="card__subtitle">
+              {user.instituteName}
+              {user.instituteCode ? (
+                <>
+                  {' '}· Invite code: <code className="institute-code">{user.instituteCode}</code>
+                </>
+              ) : null}
+            </p>
+            <p className="card__subtitle">
+              Share the invite code so others can join this institute when they create an account. Only members of your institute appear below.
+            </p>
+            <form className="institute-rename-form" onSubmit={saveInstitute} noValidate>
+              <FormField label="Institute name" id="institute-name" error={instituteError}>
+                {({ id, describedBy, invalid }) => (
+                  <input
+                    className={`input${invalid ? ' input--invalid' : ''}`}
+                    id={id}
+                    name="instituteName"
+                    type="text"
+                    value={instituteName}
+                    onChange={(event) => {
+                      setInstituteName(event.target.value);
+                      if (instituteError) setInstituteError(null);
+                    }}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid || undefined}
+                    disabled={savingInstitute}
+                  />
+                )}
+              </FormField>
+              <button
+                type="submit"
+                className="btn btn--secondary"
+                disabled={savingInstitute}
+                aria-busy={savingInstitute || undefined}
+              >
+                {savingInstitute ? 'Saving…' : 'Save name'}
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
       <div className="card card--flush">
         <div className="toolbar">
           <div>

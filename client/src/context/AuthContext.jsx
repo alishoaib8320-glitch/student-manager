@@ -40,8 +40,8 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
 
-  const register = useCallback(async (name, email, password) => {
-    const data = await api.register(name, email, password);
+  const register = useCallback(async (name, email, password, institute) => {
+    const data = await api.register(name, email, password, institute);
     setUser(data.user);
     return data;
   }, []);
@@ -89,6 +89,15 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
 
+  const updateInstitute = useCallback(async (name) => {
+    const data = await api.updateInstitute(name);
+    if (data && data.user) {
+      setUser(data.user);
+      localStorage.setItem(api.USER_KEY, JSON.stringify(data.user));
+    }
+    return data;
+  }, []);
+
   const value = useMemo(
     () => ({
       user,
@@ -100,8 +109,9 @@ export function AuthProvider({ children }) {
       logout,
       logoutAll,
       updateProfile,
+      updateInstitute,
     }),
-    [user, status, login, register, completeOAuth, logout, logoutAll, updateProfile]
+    [user, status, login, register, completeOAuth, logout, logoutAll, updateProfile, updateInstitute]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -4,7 +4,7 @@ const User = require("../models/User");
 const config = require("../config");
 const activity = require("../services/activity");
 const { EMAIL_PATTERN, normalizeEmail } = require("../utils/validation");
-const { signToken, toPublicUser } = require("./authController");
+const { signToken, toPublicUserWithInstitute, createInstituteWithRetry } = require("./authController");
 
 const STATE_COOKIE_PREFIX = "sm_oauth_state_";
 const EXCHANGE_COOKIE = "sm_oauth_exchange";
@@ -248,11 +248,17 @@ async function findOrCreateOAuthUser(provider, profile) {
     }
 
     try {
+        const displayName = cleanDisplayName(profile.name, email);
+        // First-time OAuth users get their own institute (and admin it),
+        // mirroring password registration's "create institute" mode.
+        const institute = await createInstituteWithRetry(`${displayName} Institute`, null);
         user = await User.create({
-            name: cleanDisplayName(profile.name, email),
+            name: displayName,
             email,
             [identityField]: profile.id,
             authProviders: [provider],
+            role: "admin",
+            instituteId: institute._id,
         });
         return { user, created: true };
     } catch (err) {
@@ -367,7 +373,7 @@ async function exchange(req, res) {
     return res.status(200).json({
         message: `Signed in with ${item.provider === "google" ? "Google" : "GitHub"}.`,
         token: await signToken(user),
-        user: toPublicUser(user),
+        user: await toPublicUserWithInstitute(user),
     });
 }
 
