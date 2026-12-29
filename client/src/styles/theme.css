@@ -5,9 +5,9 @@
   --surface: #ffffff;
   --surface-2: #f8fafc;
   --surface-3: #eef2f6;
-  --glass-surface: rgba(255, 255, 255, 0.8);
-  --glass-surface-soft: rgba(255, 255, 255, 0.62);
-  --glass-highlight: rgba(255, 255, 255, 0.75);
+  --glass-surface: rgba(255, 255, 255, 0.92);
+  --glass-surface-soft: rgba(255, 255, 255, 0.86);
+  --glass-highlight: rgba(255, 255, 255, 0.95);
   --border: #dce3eb;
   --border-strong: #c3ceda;
   --text: #1b2735;
@@ -44,9 +44,9 @@
   --surface: #18212b;
   --surface-2: #1f2a35;
   --surface-3: #293542;
-  --glass-surface: rgba(24, 33, 43, 0.82);
-  --glass-surface-soft: rgba(31, 42, 53, 0.7);
-  --glass-highlight: rgba(255, 255, 255, 0.09);
+  --glass-surface: rgba(24, 33, 43, 0.9);
+  --glass-surface-soft: rgba(31, 42, 53, 0.84);
+  --glass-highlight: rgba(255, 255, 255, 0.16);
   --border: #344250;
   --border-strong: #4b5c6e;
   --text: #ecf1f5;
@@ -478,15 +478,18 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   background:
     linear-gradient(
       135deg,
-      color-mix(in srgb, var(--card-accent) 7%, transparent),
-      rgba(255, 255, 255, 0.05) 42%,
-      color-mix(in srgb, var(--shader-cyan) 6%, transparent)
+      color-mix(in srgb, var(--glass-highlight) 42%, transparent),
+      rgba(255, 255, 255, 0.08) 48%,
+      color-mix(in srgb, var(--card-accent) 5%, transparent)
     ),
     var(--glass-surface);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  backdrop-filter: blur(16px) saturate(150%);
-  border-color: color-mix(in srgb, var(--card-accent) 16%, var(--border));
-  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-card);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border-color: color-mix(in srgb, var(--glass-highlight) 68%, var(--border));
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 10px 28px -14px rgba(27, 39, 53, 0.14),
+    var(--shadow-card);
 }
 
 /* Dialogs stay on the plain solid surface for maximum readability. */
@@ -563,12 +566,20 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   box-shadow: 0 10px 20px -10px currentColor;
 }
 
-/* Nested panels: softer frosted glass inset inside the parent card. */
+/* Nested panels: crisp white frosted glass inset inside the parent card. */
 .detail-meta,
 .profile-summary,
 .table th,
 .auth-tabs {
   background: var(--glass-surface-soft);
+}
+
+.detail-meta,
+.profile-summary,
+.auth-tabs {
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
 }
 
 /* Header and footer bookend the layout in the same solid shader gradient the
