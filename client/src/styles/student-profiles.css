@@ -4,7 +4,7 @@
 .student-form-section:first-child { padding-top: 0; border-top: 0; }
 .student-form-section__heading { display: flex; align-items: flex-start; gap: 13px; margin-bottom: 18px; }
 .student-form-section__number { flex: 0 0 auto; padding-top: 3px; color: var(--accent); font: 9px var(--mono); letter-spacing: 0.1em; }
-.student-form-section__heading h3 { font: 400 22px/1.1 Georgia, 'Times New Roman', serif; letter-spacing: -0.035em; }
+.student-form-section__heading h3 { font-family: var(--font-heading); font-weight: 600; font-size: 22px; line-height: 1.1; letter-spacing: -0.02em; }
 .student-form-section__heading p { margin-top: 4px; color: var(--text-3); font-size: 11px; line-height: 1.55; }
 .student-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px 18px; padding-left: 31px; }
 .student-form-section .form-field { min-width: 0; }
@@ -32,7 +32,7 @@
 .student-profile-panel { min-height: 260px; padding: 25px 26px 30px; outline: none; animation: student-panel-in 260ms ease both; }
 .student-profile-panel__heading { display: flex; align-items: baseline; gap: 11px; margin-bottom: 20px; }
 .student-profile-panel__heading span { color: var(--accent); font: 9px var(--mono); }
-.student-profile-panel__heading h3 { font: 400 23px/1.1 Georgia, 'Times New Roman', serif; }
+.student-profile-panel__heading h3 { font-family: var(--font-heading); font-weight: 600; font-size: 23px; line-height: 1.1; }
 .student-profile-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 34px; }
 .student-profile-fields__item { min-width: 0; padding: 13px 0; border-top: 1px solid var(--border); }
 .student-profile-fields__item dt { color: var(--text-3); font: 8px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; }

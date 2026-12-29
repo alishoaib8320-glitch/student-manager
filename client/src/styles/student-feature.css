@@ -12,14 +12,16 @@
 .student-feature__recent-head > span,
 .student-feature__total {
   color: var(--text-3);
-  font: 10px var(--mono);
-  letter-spacing: 0.08em;
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
 }
 
 .student-feature__eyebrow { margin-bottom: 10px; }
 .student-feature__eyebrow span { padding: 0 5px; color: var(--border-strong); }
-.student-feature__intro h1 { font-size: clamp(26px, 3vw, 34px); font-weight: 600; letter-spacing: -0.035em; }
+.student-feature__intro h1 { font-family: var(--font-heading); font-size: clamp(26px, 3vw, 34px); font-weight: 600; letter-spacing: normal; }
 .student-feature__description { margin-top: 6px; color: var(--text-2); font-size: 13px; }
 .student-feature__actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 17px; }
 
