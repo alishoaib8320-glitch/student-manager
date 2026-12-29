@@ -5,8 +5,9 @@
   --surface: #ffffff;
   --surface-2: #f8fafc;
   --surface-3: #eef2f6;
-  --card-base: #ffffff;
-  --card-tint: 34%;
+  --glass-surface: rgba(255, 255, 255, 0.8);
+  --glass-surface-soft: rgba(255, 255, 255, 0.62);
+  --glass-highlight: rgba(255, 255, 255, 0.75);
   --border: #dce3eb;
   --border-strong: #c3ceda;
   --text: #1b2735;
@@ -43,8 +44,9 @@
   --surface: #18212b;
   --surface-2: #1f2a35;
   --surface-3: #293542;
-  --card-base: #18212b;
-  --card-tint: 48%;
+  --glass-surface: rgba(24, 33, 43, 0.82);
+  --glass-surface-soft: rgba(31, 42, 53, 0.7);
+  --glass-highlight: rgba(255, 255, 255, 0.09);
   --border: #344250;
   --border-strong: #4b5c6e;
   --text: #ecf1f5;
@@ -464,8 +466,8 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   --card-accent: var(--shader-cyan);
 }
 
-/* Data cards are fully opaque: a solid shader-tinted surface (no see-through
-   translucency), blended diagonally from the card accent toward deep cyan. */
+/* Info cards: bright frosted glass — mostly-opaque white surface with a
+   faint accent sheen, blurred over the shader background behind them. */
 .card,
 .stat-card,
 .auth-card,
@@ -473,14 +475,18 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 .student-feature__recent,
 .not-found {
   position: relative;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--card-accent) var(--card-tint), var(--card-base)),
-    color-mix(in srgb, var(--shader-cyan) calc(var(--card-tint) - 4%), var(--card-base))
-  );
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  border-color: color-mix(in srgb, var(--card-accent) 38%, var(--border));
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--card-accent) 7%, transparent),
+      rgba(255, 255, 255, 0.05) 42%,
+      color-mix(in srgb, var(--shader-cyan) 6%, transparent)
+    ),
+    var(--glass-surface);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  border-color: color-mix(in srgb, var(--card-accent) 16%, var(--border));
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-card);
 }
 
 /* Dialogs stay on the plain solid surface for maximum readability. */
@@ -557,12 +563,12 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   box-shadow: 0 10px 20px -10px currentColor;
 }
 
-/* Nested panels are a lighter solid tint of the parent card's accent. */
+/* Nested panels: softer frosted glass inset inside the parent card. */
 .detail-meta,
 .profile-summary,
 .table th,
 .auth-tabs {
-  background: color-mix(in srgb, var(--card-accent, var(--shader-teal)) 18%, var(--surface-2));
+  background: var(--glass-surface-soft);
 }
 
 /* Header and footer bookend the layout in the same solid shader gradient the
