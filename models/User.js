@@ -70,6 +70,40 @@ const UserSchema = new mongoose.Schema(
             type: Date,
             default: null,
         },
+
+        // Failed login attempt counter for brute-force protection.
+        // Reset to 0 on successful login or password change/reset.
+        failedLoginAttempts: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
+
+        // Lockout timestamp: account cannot log in until this date passes.
+        lockoutUntil: {
+            type: Date,
+            default: null,
+        },
+
+        // Pending email change: new email awaiting confirmation via OTP code.
+        pendingEmail: {
+            type: String,
+            lowercase: true,
+            trim: true,
+            default: null,
+        },
+
+        // OTP code for confirming the pending email change.
+        emailChangeCode: {
+            type: String,
+            default: null,
+        },
+
+        // Expiry for the email change confirmation code.
+        emailChangeCodeExpires: {
+            type: Date,
+            default: null,
+        },
     },
     { timestamps: true }
 );

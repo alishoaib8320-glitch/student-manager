@@ -17,6 +17,7 @@ const {
     validateRegistration,
     validateProfile,
     validateOtpPassword,
+    validateEmailChange,
     isValidObjectId,
 } = require("../utils/validation");
 
@@ -237,6 +238,9 @@ async function register(req, res, next) {
 }
 
 // LOGIN -----------------------------------------------------------------
+const LOGIN_LOCKOUT_ATTEMPTS = 5;
+const LOGIN_LOCKOUT_MINUTES = 15;
+
 async function login(req, res, next) {
     try {
         const body = req.body || {};
@@ -250,7 +254,10 @@ async function login(req, res, next) {
         }
 
         // password is select:false in the schema, so ask for it explicitly.
-        const user = await User.findOne({ email }).select("+password");
+        // Also load failedLoginAttempts and lockoutUntil for lockout checks.
+        const user = await User.findOne({ email }).select(
+            "+password failedLoginAttempts lockoutUntil"
+        );
 
         if (!user || !user.password) {
             // OAuth-only accounts deliberately have no local password. Use
@@ -266,12 +273,37 @@ async function login(req, res, next) {
             });
         }
 
+        // Lockout check: reject if lockoutUntil is in the future.
+        if (user.lockoutUntil && user.lockoutUntil > new Date()) {
+            return res.status(401).json({
+                message:
+                    "Account temporarily locked due to too many failed attempts. Please try again later.",
+                code: "ACCOUNT_LOCKED",
+            });
+        }
+
         const isMatch = await bcrypt.compare(password, user.password);
 
         if (!isMatch) {
+            // Increment failed attempts and lock out if threshold reached.
+            user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+            if (user.failedLoginAttempts >= LOGIN_LOCKOUT_ATTEMPTS) {
+                user.lockoutUntil = new Date(
+                    Date.now() + LOGIN_LOCKOUT_MINUTES * 60 * 1000
+                );
+            }
+            await user.save();
+
             return res.status(401).json({
                 message: "Invalid email or password",
             });
+        }
+
+        // Successful login: reset failed attempts and lockout.
+        if (user.failedLoginAttempts || user.lockoutUntil) {
+            user.failedLoginAttempts = 0;
+            user.lockoutUntil = null;
+            await user.save();
         }
 
         if (user.disabledAt) {
@@ -346,28 +378,48 @@ async function updateProfile(req, res, next) {
             });
         }
 
-        if (data.email && data.email !== user.email) {
+        // Name change is applied immediately.
+        if (data.name !== undefined) {
+            user.name = data.name;
+        }
+
+        // Email change: send a confirmation code to the new address and wait
+        // for verification before applying. Prevents session hijacking via
+        // email swap.
+        if (data.email !== undefined && data.email !== user.email) {
             const existing = await User.exists({ email: data.email });
 
             if (existing) {
                 return emailTaken(res);
             }
-        }
 
-        if (data.name !== undefined) {
-            user.name = data.name;
-        }
-        if (data.email !== undefined) {
-            user.email = data.email;
-        }
-
-        try {
+            const code = generateOtpCode();
+            user.pendingEmail = data.email;
+            user.emailChangeCode = hashOtpCode(data.email, "email-change", code);
+            user.emailChangeCodeExpires = new Date(
+                Date.now() + config.otp.ttlMinutes * 60 * 1000
+            );
             await user.save();
-        } catch (err) {
-            if (err && err.code === 11000) {
-                return emailTaken(res);
+
+            if (mailer.isConfigured()) {
+                await mailer.sendOtpEmail({
+                    to: data.email,
+                    name: user.name,
+                    code,
+                    purpose: "password-change",
+                });
+            } else if (!config.isProduction) {
+                console.warn(
+                    `[otp] SMTP not configured - email-change code for ${data.email}: ${code}`
+                );
             }
-            throw err;
+
+            return res.status(200).json({
+                message:
+                    "Confirmation code sent to new email. Please verify to complete the change.",
+                code: "EMAIL_CHANGE_PENDING",
+                pendingEmail: data.email,
+            });
         }
 
         await activity.record({
@@ -380,6 +432,85 @@ async function updateProfile(req, res, next) {
 
         return res.status(200).json({
             message: "Profile updated.",
+            user: await toPublicUserWithInstitute(user),
+        });
+    } catch (err) {
+        return next(err);
+    }
+}
+
+// EMAIL CHANGE CONFIRMATION --------------------------------------------
+// Verify the OTP code sent to the new email and apply the change.
+async function verifyEmailChange(req, res, next) {
+    try {
+        const { errors, values } = validateEmailChange(req.body);
+
+        if (errors.length > 0) {
+            return validationError(res, errors);
+        }
+
+        if (!isValidObjectId(req.user.id)) {
+            return res.status(401).json({ message: "Invalid token.", code: "TOKEN_INVALID" });
+        }
+
+        const user = await User.findById(req.user.id);
+
+        if (!user) {
+            return res.status(401).json({
+                message: "This account no longer exists.",
+                code: "USER_NOT_FOUND",
+            });
+        }
+
+        if (
+            !user.pendingEmail ||
+            !user.emailChangeCode ||
+            !user.emailChangeCodeExpires
+        ) {
+            return res.status(400).json({
+                message: "No pending email change to confirm.",
+                code: "NO_PENDING_EMAIL_CHANGE",
+            });
+        }
+
+        if (user.emailChangeCodeExpires <= new Date()) {
+            return res.status(401).json({
+                message: "Email change confirmation code has expired.",
+                code: "EMAIL_CHANGE_CODE_EXPIRED",
+            });
+        }
+
+        if (
+            !otpCodeMatches(
+                user.emailChangeCode,
+                user.pendingEmail,
+                "email-change",
+                values.code
+            )
+        ) {
+            return res.status(401).json({
+                message: "Invalid or expired verification code.",
+                code: "EMAIL_CHANGE_CODE_INVALID",
+            });
+        }
+
+        // Apply the email change.
+        user.email = user.pendingEmail;
+        user.pendingEmail = null;
+        user.emailChangeCode = null;
+        user.emailChangeCodeExpires = null;
+        await user.save();
+
+        await activity.record({
+            user,
+            action: "user.email_change_confirmed",
+            entity: "user",
+            entityId: user._id,
+            description: `${user.name} changed email to ${user.email}.`,
+        });
+
+        return res.status(200).json({
+            message: "Email changed successfully.",
             user: await toPublicUserWithInstitute(user),
         });
     } catch (err) {
@@ -600,6 +731,8 @@ async function verifyPasswordOtp(req, res, next) {
         }
 
         user.password = await bcrypt.hash(values.newPassword, config.bcryptRounds);
+        user.failedLoginAttempts = 0;
+        user.lockoutUntil = null;
         await user.save();
 
         // Revoke every other session for this account; the session that made
@@ -699,6 +832,8 @@ async function resetPassword(req, res, next) {
         }
 
         user.password = await bcrypt.hash(values.newPassword, config.bcryptRounds);
+        user.failedLoginAttempts = 0;
+        user.lockoutUntil = null;
         await user.save();
 
         await Session.updateMany({ user: user._id }, { $set: { revokedAt: new Date() } });
@@ -843,6 +978,7 @@ module.exports = {
     logoutAll,
     updateProfile,
     updateInstitute,
+    verifyEmailChange,
     requestPasswordOtp,
     verifyPasswordOtp,
     requestPasswordReset,

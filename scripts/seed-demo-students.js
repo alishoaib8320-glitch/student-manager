@@ -28,7 +28,9 @@ const DEMO_COUNT = 500;
 const DEMO_ID_PATTERN = /^STU-\d{4}-\d{5}$/;
 // Demo students belong to this account's institute (multi-tenancy). Run
 // `npm run migrate:institutes -- --apply` first on a pre-tenancy database.
-const OWNER_EMAIL = (process.env.OWNER_EMAIL || "shoaibali8320@gmail.com").toLowerCase();
+// OWNER_EMAIL must be set explicitly; no default to avoid seeding into the
+// wrong account.
+const OWNER_EMAIL = process.env.OWNER_EMAIL ? process.env.OWNER_EMAIL.toLowerCase() : null;
 
 const apply = process.argv.includes("--apply");
 const force = process.argv.includes("--force");
@@ -218,6 +220,13 @@ async function buildStudents(count) {
 
 // --- main -----------------------------------------------------------------
 async function run() {
+    if (!OWNER_EMAIL) {
+        throw new Error(
+            "OWNER_EMAIL environment variable is required. " +
+                "Set it to your account email before running the demo seeder."
+        );
+    }
+
     await mongoose.connect(config.mongoUri);
     try {
         const collection = Student.collection;

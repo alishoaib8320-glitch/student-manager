@@ -69,6 +69,27 @@ const oauthApiBaseUrl = (process.env.OAUTH_API_BASE_URL || (!isProduction ? `htt
 const oauthClientUrl = (process.env.OAUTH_CLIENT_URL || (!isProduction ? "http://localhost:5173" : ""))
     .replace(/\/+$/, "");
 
+// In production, OAuth redirect origin must come from a configured env var,
+// never from the request Host header (prevents session ticket leakage).
+if (isProduction && !oauthClientUrl) {
+    console.error(
+        "[config] FATAL: OAUTH_CLIENT_URL is not set in production. " +
+        "Set it to your Render service URL (e.g. https://student-manager-1-xt4v.onrender.com)."
+    );
+    throw new Error("OAUTH_CLIENT_URL must be set when NODE_ENV=production.");
+}
+
+// In production, SMTP must be configured so password reset codes can be
+// delivered. Fail fast instead of silently dropping codes.
+if (isProduction && !smtpHost && !smtpUser && !smtpPass) {
+    console.error(
+        "[config] FATAL: SMTP_HOST, SMTP_USER, and SMTP_PASS are not set in production. " +
+        "Password reset and change emails cannot be delivered. " +
+        "Configure SMTP in the hosting platform's environment settings."
+    );
+    throw new Error("SMTP_HOST, SMTP_USER, and SMTP_PASS must be set when NODE_ENV=production.");
+}
+
 // Outbound SMTP for one-time password codes. Any provider works; the
 // defaults target Gmail's submission port (an App Password is required for
 // regular Gmail accounts). Secrets stay in the environment.

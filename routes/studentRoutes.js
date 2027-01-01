@@ -3,7 +3,18 @@ const router = express.Router();
 
 const authMiddleware = require("../middlewares/authmiddleware");
 const requireRole = require("../middlewares/requireRole");
+const rateLimit = require("../middlewares/rateLimit");
+const config = require("../config");
 const studentController = require("../controllers/studentController");
+
+// CSV export is admin-only and returns bulk PII; rate limit it to prevent
+// scraping by a compromised admin token.
+const exportLimiter = rateLimit({
+    windowMs: config.rateLimit.windowMs,
+    max: 10, // 10 exports per window per IP
+    keyGenerator: (req) => `export|${req.ip}`,
+    message: "Too many export requests. Please wait a few minutes.",
+});
 
 // Every student route requires a signed-in session. Reading the directory
 // (list, search, filters, one profile) is open to all roles so members can
@@ -18,7 +29,7 @@ router.use(authMiddleware);
 // EXPORT - download the student list as CSV (bulk data leaves the app, so
 // this remains administrator-only even though members may view the same
 // records on screen).
-router.get("/export", requireRole("admin"), studentController.exportStudents);
+router.get("/export", requireRole("admin"), exportLimiter, studentController.exportStudents);
 
 // GRADES - distinct grades for the filter dropdown
 router.get("/grades", studentController.listGrades);

@@ -14,6 +14,26 @@ app.disable("x-powered-by");
 
 app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    if (config.isProduction) {
+        res.setHeader(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains"
+        );
+    }
+    // Content-Security-Policy: allow inline styles (Vite) and same-origin
+    // scripts; fonts and images from self; connect to same-origin only.
+    res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'self'; " +
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
+        "style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' data: https:; " +
+        "font-src 'self'; " +
+        "connect-src 'self'; " +
+        "frame-ancestors 'none';"
+    );
     next();
 });
 
@@ -123,7 +143,12 @@ app.use((err, req, res, next) => {
         return res.status(400).json({ message: "Invalid id." });
     }
 
-    console.error(err);
+    // Sanitize error before logging: never log full error objects that may
+    // contain request headers, bodies, or stack traces in production logs.
+    console.error(
+        "Server error:",
+        err && err.message ? err.message : String(err)
+    );
     return res.status(500).json({ message: "Server error." });
 });
 

@@ -65,6 +65,14 @@ router.post("/logout-all", authMiddleware, authController.logoutAll);
 // PROFILE - change name/email on the signed-in account
 router.patch("/profile", authMiddleware, authController.updateProfile);
 
+// EMAIL CHANGE CONFIRMATION - confirm pending email change with OTP code
+router.post(
+    "/verify-email-change",
+    authMiddleware,
+    passwordLimiter,
+    authController.verifyEmailChange
+);
+
 // INSTITUTE - rename the signed-in admin's own institute
 router.patch("/institute", authMiddleware, requireRole("admin"), authController.updateInstitute);
 

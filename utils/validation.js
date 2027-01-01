@@ -342,6 +342,31 @@ function validateOtpPassword(body, { requireEmail = false } = {}) {
     return { errors, values };
 }
 
+/**
+ * Email change confirmation: code + new email.
+ */
+function validateEmailChange(body) {
+    const errors = [];
+    const source = body && typeof body === "object" ? body : {};
+    const values = {};
+
+    const code = typeof source.code === "string" ? source.code.trim() : "";
+    if (!/^\d{6}$/.test(code)) {
+        errors.push({ field: "code", message: "Enter the 6-digit code from your email." });
+    } else {
+        values.code = code;
+    }
+
+    const email = typeof source.email === "string" ? source.email.trim().toLowerCase() : "";
+    if (!EMAIL_PATTERN.test(email) || email.length > 254) {
+        errors.push({ field: "email", message: "Enter a valid email address." });
+    } else {
+        values.email = email;
+    }
+
+    return { errors, values };
+}
+
 module.exports = {
     EMAIL_PATTERN,
     MIN_PASSWORD_LENGTH,
@@ -354,4 +379,5 @@ module.exports = {
     validatePasswordStrength,
     validateProfile,
     validateOtpPassword,
+    validateEmailChange,
 };
