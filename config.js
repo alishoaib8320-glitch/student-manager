@@ -79,6 +79,14 @@ if (isProduction && !oauthClientUrl) {
     throw new Error("OAUTH_CLIENT_URL must be set when NODE_ENV=production.");
 }
 
+// Outbound SMTP for one-time password codes. Any provider works; the
+// defaults target Gmail's submission port (an App Password is required for
+// regular Gmail accounts). Secrets stay in the environment.
+const smtpPort = Number(process.env.SMTP_PORT) || 587;
+const smtpHost = process.env.SMTP_HOST || "";
+const smtpUser = process.env.SMTP_USER || "";
+const smtpPass = process.env.SMTP_PASS || "";
+
 // In production, SMTP must be configured so password reset codes can be
 // delivered. Fail fast instead of silently dropping codes.
 if (isProduction && !smtpHost && !smtpUser && !smtpPass) {
@@ -89,14 +97,6 @@ if (isProduction && !smtpHost && !smtpUser && !smtpPass) {
     );
     throw new Error("SMTP_HOST, SMTP_USER, and SMTP_PASS must be set when NODE_ENV=production.");
 }
-
-// Outbound SMTP for one-time password codes. Any provider works; the
-// defaults target Gmail's submission port (an App Password is required for
-// regular Gmail accounts). Secrets stay in the environment.
-const smtpPort = Number(process.env.SMTP_PORT) || 587;
-const smtpHost = process.env.SMTP_HOST || "";
-const smtpUser = process.env.SMTP_USER || "";
-const smtpPass = process.env.SMTP_PASS || "";
 
 // One-time code policy (all overridable for tests).
 const otpTtlMinutes = Number(process.env.OTP_TTL_MINUTES) || 10;

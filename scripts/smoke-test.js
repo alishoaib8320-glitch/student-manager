@@ -473,6 +473,43 @@ async function testOAuthIdentityPersistence() {
 
         await testOAuthCallbackFlow("google");
         await testOAuthCallbackFlow("github");
+
+        // Regression: persisted OAuthTicket survives across fresh module loads (e.g. Render restarts/instances)
+        const OAuthTicket = require("../models/OAuthTicket");
+        const persistUser = await User.findOne({ authProviders: "google" });
+        const rawTicket = crypto.randomBytes(32).toString("base64url");
+        const rawBinding = crypto.randomBytes(32).toString("base64url");
+        await OAuthTicket.create({
+            ticketHash: crypto.createHash("sha256").update(rawTicket).digest("hex"),
+            bindingHash: crypto.createHash("sha256").update(rawBinding).digest("hex"),
+            userId: persistUser._id,
+            provider: "google",
+            expiresAt: new Date(Date.now() + 60000),
+        });
+        const persistedExchange = await request("POST", "/auth/oauth/exchange", {
+            headers: { Cookie: `sm_oauth_exchange=${rawTicket}.${rawBinding}` },
+            body: { ticket: rawTicket },
+        });
+        check(
+            "persisted OAuth ticket exchanges cleanly across separate server process",
+            persistedExchange.status === 200 && Boolean(persistedExchange.body?.token)
+        );
+        const configProdCheck = require("node:child_process").spawnSync(
+            process.execPath,
+            ["-e", "require('./config')"],
+            {
+                cwd: ROOT,
+                env: {
+                    ...process.env,
+                    NODE_ENV: "production",
+                    JWT_SECRET: "prod-test-secret",
+                    MONGO_URI: "mongodb://127.0.0.1:27017/prod_check",
+                    OAUTH_CLIENT_URL: "https://example.com",
+                    SMTP_HOST: "smtp.gmail.com",
+                },
+            }
+        );
+        check("config.js loads without TDZ errors when NODE_ENV=production", configProdCheck.status === 0);
     } finally {
         await mongoose.disconnect();
     }

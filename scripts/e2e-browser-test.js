@@ -528,6 +528,24 @@ async function run() {
             check("cards respond to the pointer with 3D tilt and a cursor spotlight", true);
         });
 
+        await step("dashboard cards stack cleanly on mobile without overflow", async () => {
+            await session.send("Emulation.setDeviceMetricsOverride", {
+                width: 390,
+                height: 844,
+                deviceScaleFactor: 1,
+                mobile: true,
+            });
+            await sleep(250);
+            const mobileLayout = await h.evaluate('(() => { const grid = document.querySelector(".dashboard__grid"); const cols = grid ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/) : []; return { colCount: cols.length, overflow: document.documentElement.scrollWidth > window.innerWidth }; })()');
+            await session.send("Emulation.clearDeviceMetricsOverride");
+            await sleep(150);
+            check(
+                "mobile dashboard chart grid stacks to a single column with no horizontal overflow",
+                mobileLayout.colCount === 1 && !mobileLayout.overflow,
+                JSON.stringify(mobileLayout)
+            );
+        });
+
         await step("dashboard shows real zeros with an empty state", async () => {
             await h.waitFor(`document.body.textContent.includes("No students yet")`);
             const cardValues = await h.evaluate(

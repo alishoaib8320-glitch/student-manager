@@ -126,17 +126,10 @@ export default function DashboardPage() {
 
       <section className="dashboard-header">
         <div className="dashboard-header__text">
-          <h1 className="dashboard-header__title">Dashboard</h1>
+          <h2 className="dashboard-header__title">Analytics overview</h2>
           <p className="dashboard-header__subtitle">
-            Overview of your students and institute activity
+            Key metrics, grade distribution, and recent institute activity
           </p>
-        </div>
-        <div className="dashboard-header__actions">
-          {isAdmin ? (
-            <Link to="/students/new" className="btn btn--primary">
-              <Plus size={15} aria-hidden="true" /> Add Student
-            </Link>
-          ) : null}
         </div>
       </section>
 

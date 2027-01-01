@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 
 const User = require("../models/User");
 const Institute = require("../models/Institute");
+const OAuthTicket = require("../models/OAuthTicket");
 const config = require("../config");
 const activity = require("../services/activity");
 const { EMAIL_PATTERN, normalizeEmail } = require("../utils/validation");
@@ -9,7 +10,6 @@ const { signToken, toPublicUserWithInstitute, createInstituteWithRetry } = requi
 
 const STATE_COOKIE_PREFIX = "sm_oauth_state_";
 const EXCHANGE_COOKIE = "sm_oauth_exchange";
-const pendingTickets = new Map();
 const PROVIDERS = new Set(["google", "github"]);
 
 function oauthLog(method, message, meta = {}) {
@@ -58,6 +58,10 @@ function readCookie(req, name) {
         }
     }
     return "";
+}
+
+function hashSecret(value) {
+    return crypto.createHash("sha256").update(value).digest("hex");
 }
 
 function safeEqual(left, right) {
@@ -285,19 +289,17 @@ async function findOrCreateOAuthUser(provider, profile) {
     }
 }
 
-function pruneTickets(now = Date.now()) {
-    for (const [ticket, item] of pendingTickets) {
-        if (item.expiresAt <= now) pendingTickets.delete(ticket);
-    }
-    if (pendingTickets.size > 2000) pendingTickets.clear();
-}
-
 async function callback(req, res) {
     const provider = req.params.provider;
     const settings = providerConfig(provider);
     const stateCookieName = `${STATE_COOKIE_PREFIX}${provider}`;
-    const stateCookie = readCookie(req, stateCookieName);
 
+    if (!settings || !settings.enabled) {
+        oauthLog("callback", "provider not configured or disabled", { provider });
+        return frontendRedirect(req, res, { error: "not_configured" });
+    }
+
+    const stateCookie = readCookie(req, stateCookieName);
     if (!stateCookie) {
         oauthLog("callback", "missing state cookie", { provider });
         return frontendRedirect(req, res, { error: "invalid_state" });
@@ -311,11 +313,6 @@ async function callback(req, res) {
     const [savedState, verifier] = parts;
     const state = typeof req.query.state === "string" ? req.query.state : "";
     res.clearCookie(stateCookieName, cookieOptions("/auth/oauth", 0));
-
-    if (!settings || !settings.enabled) {
-        oauthLog("callback", "provider not configured or disabled", { provider });
-        return frontendRedirect(req, res, { error: "not_configured" });
-    }
     if (!savedState || !verifier || !safeEqual(savedState, state)) {
         oauthLog("callback", "state mismatch", { provider });
         return frontendRedirect(req, res, { error: "invalid_state" });
@@ -344,14 +341,14 @@ async function callback(req, res) {
                 : `${user.name} signed in with ${provider === "google" ? "Google" : "GitHub"}.`,
         });
 
-        pruneTickets();
         const ticket = crypto.randomBytes(32).toString("base64url");
         const binding = crypto.randomBytes(32).toString("base64url");
-        pendingTickets.set(ticket, {
-            userId: user._id.toString(),
+        await OAuthTicket.create({
+            ticketHash: hashSecret(ticket),
+            bindingHash: hashSecret(binding),
+            userId: user._id,
             provider,
-            binding,
-            expiresAt: Date.now() + config.oauth.ticketTtlMs,
+            expiresAt: new Date(Date.now() + config.oauth.ticketTtlMs),
         });
 
         res.cookie(
@@ -398,26 +395,24 @@ async function exchange(req, res) {
         return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
     }
 
-    const item = pendingTickets.get(ticket);
+    // Tickets are one-use: consume atomically so concurrent or replayed requests fail.
+    const item = await OAuthTicket.findOneAndDelete({ ticketHash: hashSecret(ticket) }).lean();
     if (!item) {
         oauthLog("exchange", "ticket not found or already used");
         return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
     }
 
-    if (item.expiresAt <= Date.now()) {
-        pendingTickets.delete(ticket);
+    res.clearCookie(EXCHANGE_COOKIE, cookieOptions("/auth/oauth/exchange", 0));
+
+    if (!item.expiresAt || new Date(item.expiresAt).getTime() <= Date.now()) {
         oauthLog("exchange", "ticket expired");
         return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
     }
 
-    if (!safeEqual(item.binding, binding)) {
+    if (!safeEqual(item.bindingHash, hashSecret(binding))) {
         oauthLog("exchange", "binding mismatch");
         return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
     }
-
-    // Tickets are one-use even if the account lookup or JWT signing fails.
-    pendingTickets.delete(ticket);
-    res.clearCookie(EXCHANGE_COOKIE, cookieOptions("/auth/oauth/exchange", 0));
 
     const user = await User.findById(item.userId);
     if (!user) {
