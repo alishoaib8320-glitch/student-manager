@@ -205,16 +205,14 @@ h1, h2, h3, h4,
 .stat-card {
   gap: 14px;
   padding: 18px 20px;
-  background: var(--glass-surface);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-card);
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 220ms ease;
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
 }
 .stat-card:hover {
-  transform: translateY(-4px) scale(1.03);
+  transform: translateY(-4px);
   border-color: color-mix(in srgb, var(--card-accent) 55%, var(--border));
   box-shadow: 0 24px 48px -24px color-mix(in srgb, var(--card-accent) 45%, transparent);
 }
@@ -277,14 +275,12 @@ h1, h2, h3, h4,
 }
 
 .card {
-  background: var(--glass-surface);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-card);
   overflow: hidden;
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 220ms ease;
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  backdrop-filter: blur(18px) saturate(150%);
 }
 .card:hover {
   transform: translateY(-4px);
