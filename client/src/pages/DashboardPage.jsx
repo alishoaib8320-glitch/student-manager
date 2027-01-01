@@ -49,6 +49,14 @@ function SkeletonBlock() {
           <span className="skeleton skeleton--line" style={{ width: '40%' }} />
           <span className="skeleton skeleton--block" style={{ height: 180 }} />
         </div>
+        <div className="card">
+          <span className="skeleton skeleton--line" style={{ width: '40%' }} />
+          <span className="skeleton skeleton--block" style={{ height: 180 }} />
+        </div>
+        <div className="card">
+          <span className="skeleton skeleton--line" style={{ width: '40%' }} />
+          <span className="skeleton skeleton--block" style={{ height: 180 }} />
+        </div>
       </div>
     </div>
   );
@@ -98,7 +106,6 @@ export default function DashboardPage() {
 
   const { totals = {}, gradeDistribution = [], ageDistribution = [], monthlyAdds = [], recentStudents = [], recentActivity = [] } = data;
 
-  // Prefer the server-computed value (UTC); fall back to the monthly series.
   const thisMonth = monthlyAdds.find((m) => m.month === currentMonthKey());
   const addedThisMonth =
     typeof totals.addedThisMonth === 'number'
@@ -117,11 +124,27 @@ export default function DashboardPage() {
     <div className="page page--dashboard">
       <StudentFeature students={recentStudents} total={totals.students ?? recentStudents.length} />
 
+      <section className="dashboard-header">
+        <div className="dashboard-header__text">
+          <h1 className="dashboard-header__title">Dashboard</h1>
+          <p className="dashboard-header__subtitle">
+            Overview of your students and institute activity
+          </p>
+        </div>
+        <div className="dashboard-header__actions">
+          {isAdmin ? (
+            <Link to="/students/new" className="btn btn--primary">
+              <Plus size={15} aria-hidden="true" /> Add Student
+            </Link>
+          ) : null}
+        </div>
+      </section>
+
       <section className="stat-grid" aria-label="Key statistics">
         <StatCard icon={Users} label="Total students" value={totals.students ?? 0} accent="accent" />
         <StatCard icon={Ruler} label="Average age" value={avgAge} accent="blue" />
-        <StatCard icon={GraduationCap} label="Distinct grades" value={totals.grades ?? 0} accent="green" />
-        <StatCard icon={CalendarPlus} label="Added this month" value={addedThisMonth} accent="amber" />
+        <StatCard icon={GraduationCap} label="Distinct grades" value={totals.grades ?? 0} accent="success" />
+        <StatCard icon={CalendarPlus} label="Added this month" value={addedThisMonth} accent="warning" />
       </section>
 
       <section className="dashboard__grid">
@@ -195,6 +218,7 @@ export default function DashboardPage() {
                         {(student.name || '?')
                           .split(/\s+/)
                           .map((p) => p[0])
+                          .filter(Boolean)
                           .slice(0, 2)
                           .join('')
                           .toUpperCase()}

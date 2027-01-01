@@ -201,13 +201,171 @@ h1, h2, h3, h4,
 .pagination__summary { font-size: 12px; }
 
 /* Dashboard and charts. */
-.stat-grid { gap: 12px; }
-.stat-card { gap: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-card); transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease; }
-.stat-card:hover { transform: translateY(-1px); border-color: var(--border-strong); box-shadow: var(--shadow-card); }
-.stat-card__icon { width: 36px; height: 36px; border-radius: 8px; }
-.stat-card__value { font-family: var(--font-heading); font-size: 25px; font-weight: 600; letter-spacing: -0.01em; }
-.stat-card__label { margin-top: 3px; color: var(--text-3); font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.stat-grid { gap: 16px; }
+.stat-card {
+  gap: 14px;
+  padding: 18px 20px;
+  background: var(--glass-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 220ms ease;
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+.stat-card:hover {
+  transform: translateY(-4px) scale(1.03);
+  border-color: color-mix(in srgb, var(--card-accent) 55%, var(--border));
+  box-shadow: 0 24px 48px -24px color-mix(in srgb, var(--card-accent) 45%, transparent);
+}
+.stat-card__icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--card-accent) 18%, transparent);
+  color: var(--card-accent);
+  box-shadow: 0 10px 20px -12px color-mix(in srgb, var(--card-accent) 40%, transparent);
+}
+.stat-card__value { font-family: var(--font-heading); font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.stat-card__label { margin-top: 6px; color: var(--text-2); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .chart__placeholder { font-size: 13px; }
+
+/* Dashboard header and section layout */
+.dashboard-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 24px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+.dashboard-header__title {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0;
+  color: var(--text);
+}
+.dashboard-header__subtitle {
+  color: var(--text-2);
+  font-size: 14px;
+  margin-top: 5px;
+  margin-bottom: 0;
+}
+.dashboard-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dashboard__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.dashboard__grid--secondary {
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+  margin-top: 16px;
+}
+
+.card {
+  background: var(--glass-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 220ms ease;
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+}
+.card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 24px 48px -24px color-mix(in srgb, var(--card-accent) 35%, transparent);
+}
+.card__header {
+  padding: 20px 24px 14px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+.card__title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.card__subtitle {
+  margin-top: 5px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.card__body { padding: 20px 24px 24px; }
+.card__footer { padding: 14px 24px; border-top: 1px solid var(--border); }
+.card__link {
+  padding: 4px 0;
+  color: var(--accent);
+  border-radius: var(--radius-xs);
+  font-size: 13px;
+  font-weight: 600;
+  transition: color 140ms ease;
+}
+.card__link:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Refinements for shader background transparency */
+.card,
+.stat-card,
+.auth-card,
+.module-card,
+.student-feature__recent,
+.not-found {
+  position: relative;
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--card-accent) 10%, transparent),
+      rgba(255, 255, 255, 0.06) 45%,
+      color-mix(in srgb, var(--shader-cyan) 6%, transparent)
+    ),
+    var(--glass-surface);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  border-color: color-mix(in srgb, var(--card-accent) 20%, var(--border));
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-card);
+}
+
+.card:hover,
+.stat-card:hover,
+.module-card:hover,
+.auth-card:hover,
+.student-feature__recent:hover,
+.not-found:hover {
+  border-color: color-mix(in srgb, var(--card-accent) 45%, var(--border));
+  box-shadow: inset 0 1px 0 var(--glass-highlight), 0 28px 56px -28px color-mix(in srgb, var(--card-accent) 40%, transparent);
+}
+
+.stat-card__icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--card-accent) 20%, transparent);
+  color: var(--card-accent);
+}
+.stat-card:hover .stat-card__icon {
+  transform: scale(1.12);
+  box-shadow: 0 14px 28px -14px currentColor;
+}
 
 /* Student profile, details, and settings. */
 .detail-page { max-width: 1100px; gap: 15px; }
@@ -469,121 +627,11 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   --card-accent: var(--shader-cyan);
 }
 
-/* Info cards: bright frosted glass — mostly-opaque white surface with a
-   faint accent sheen, blurred over the shader background behind them. */
-.card,
-.stat-card,
-.auth-card,
-.module-card,
-.student-feature__recent,
-.not-found {
-  position: relative;
-  background:
-    linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--glass-highlight) 42%, transparent),
-      rgba(255, 255, 255, 0.08) 48%,
-      color-mix(in srgb, var(--card-accent) 5%, transparent)
-    ),
-    var(--glass-surface);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-  border-color: color-mix(in srgb, var(--glass-highlight) 68%, var(--border));
-  box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    0 10px 28px -14px rgba(27, 39, 53, 0.14),
-    var(--shadow-card);
-}
-
 /* Dialogs stay on the plain solid surface for maximum readability. */
 .modal {
   background: var(--surface);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-}
-
-.card,
-.stat-card,
-.module-card,
-.auth-card,
-.student-feature__recent,
-.not-found {
-  --card-tilt-x: 0deg;
-  --card-tilt-y: 0deg;
-  --card-mx: 50%;
-  --card-my: 50%;
-  --card-glow: 0;
-  transform: perspective(1000px) rotateX(var(--card-tilt-x)) rotateY(var(--card-tilt-y));
-  transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 220ms ease,
-    box-shadow 220ms ease,
-    background-color 220ms ease;
-}
-
-.card::after,
-.stat-card::after,
-.module-card::after,
-.auth-card::after,
-.student-feature__recent::after,
-.not-found::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(
-    260px circle at var(--card-mx) var(--card-my),
-    color-mix(in srgb, var(--card-accent) 24%, transparent),
-    transparent 72%
-  );
-  opacity: var(--card-glow);
-  transition: opacity 240ms ease;
-}
-
-.card:hover,
-.stat-card:hover,
-.module-card:hover,
-.auth-card:hover,
-.student-feature__recent:hover,
-.not-found:hover {
-  transform: perspective(1000px) rotateX(var(--card-tilt-x)) rotateY(var(--card-tilt-y)) translateY(-2px);
-  border-color: color-mix(in srgb, var(--card-accent) 55%, var(--border));
-  box-shadow:
-    0 18px 40px -22px color-mix(in srgb, var(--card-accent) 65%, transparent),
-    0 8px 20px -14px color-mix(in srgb, var(--shader-cyan) 45%, transparent),
-    var(--shadow-card);
-}
-
-.stat-card__icon,
-.module-card__icon {
-  transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 220ms ease;
-}
-
-.stat-card:hover .stat-card__icon,
-.module-card:hover .module-card__icon {
-  transform: translateY(-2px) rotate(-5deg) scale(1.08);
-  box-shadow: 0 10px 20px -10px currentColor;
-}
-
-/* Dashboard keeps its own tinted glass (not the white used on other pages),
-   so the overview reads differently from every other feature page. */
-.page--dashboard .card,
-.page--dashboard .stat-card,
-.page--dashboard .student-feature__recent,
-.dashboard .card,
-.dashboard .stat-card {
-  background:
-    linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--card-accent) 26%, transparent),
-      color-mix(in srgb, var(--shader-cyan) 20%, transparent)
-    ),
-    var(--glass-surface);
-  border-color: color-mix(in srgb, var(--card-accent) 34%, var(--border));
 }
 
 /* Nested panels: crisp white frosted glass inset inside the parent card. */
