@@ -395,24 +395,20 @@ async function exchange(req, res) {
         return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
     }
 
-    // Tickets are one-use: consume atomically so concurrent or replayed requests fail.
-    const item = await OAuthTicket.findOneAndDelete({ ticketHash: hashSecret(ticket) }).lean();
+    // Atomically consume only when ticket, browser binding and expiry all
+    // match. A request with a leaked ticket but no matching HttpOnly cookie
+    // must not be able to burn the legitimate user's one-time ticket.
+    const item = await OAuthTicket.findOneAndDelete({
+        ticketHash: hashSecret(ticket),
+        bindingHash: hashSecret(binding),
+        expiresAt: { $gt: new Date() },
+    }).lean();
     if (!item) {
-        oauthLog("exchange", "ticket not found or already used");
+        oauthLog("exchange", "ticket absent, expired, replayed, or binding mismatch");
         return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
     }
 
     res.clearCookie(EXCHANGE_COOKIE, cookieOptions("/auth/oauth/exchange", 0));
-
-    if (!item.expiresAt || new Date(item.expiresAt).getTime() <= Date.now()) {
-        oauthLog("exchange", "ticket expired");
-        return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
-    }
-
-    if (!safeEqual(item.bindingHash, hashSecret(binding))) {
-        oauthLog("exchange", "binding mismatch");
-        return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
-    }
 
     const user = await User.findById(item.userId);
     if (!user) {

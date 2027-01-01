@@ -255,9 +255,10 @@ async function login(req, res, next) {
 
         // password is select:false in the schema, so ask for it explicitly.
         // Also load failedLoginAttempts and lockoutUntil for lockout checks.
-        const user = await User.findOne({ email }).select(
-            "+password failedLoginAttempts lockoutUntil"
-        );
+        // `+password` opts the normally-hidden hash back in without switching
+        // to an inclusion projection; profile, role and institute fields must
+        // remain available for the response and institute-scoped activity log.
+        const user = await User.findOne({ email }).select("+password");
 
         if (!user || !user.password) {
             // OAuth-only accounts deliberately have no local password. Use

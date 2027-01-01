@@ -486,6 +486,14 @@ async function testOAuthIdentityPersistence() {
             provider: "google",
             expiresAt: new Date(Date.now() + 60000),
         });
+        const wrongBindingExchange = await request("POST", "/auth/oauth/exchange", {
+            headers: { Cookie: `sm_oauth_exchange=${rawTicket}.wrong-binding` },
+            body: { ticket: rawTicket },
+        });
+        check(
+            "wrong OAuth browser binding is rejected without consuming the valid ticket",
+            wrongBindingExchange.status === 401 && wrongBindingExchange.body?.code === "OAUTH_TICKET_INVALID"
+        );
         const persistedExchange = await request("POST", "/auth/oauth/exchange", {
             headers: { Cookie: `sm_oauth_exchange=${rawTicket}.${rawBinding}` },
             body: { ticket: rawTicket },
@@ -510,6 +518,29 @@ async function testOAuthIdentityPersistence() {
             }
         );
         check("config.js loads without TDZ errors when NODE_ENV=production", configProdCheck.status === 0);
+
+        const malformedGithubId = require("node:child_process").spawnSync(
+            process.execPath,
+            ["-e", "process.stdout.write(String(require('./config').oauth.providers.github.enabled))"],
+            {
+                cwd: ROOT,
+                encoding: "utf8",
+                env: {
+                    ...process.env,
+                    NODE_ENV: "test",
+                    OAUTH_API_BASE_URL: "http://localhost:8000",
+                    OAUTH_CLIENT_URL: "http://localhost:5173",
+                    GITHUB_CLIENT_ID: "owner@example.com",
+                    GITHUB_CLIENT_SECRET: "test-secret-not-real",
+                    GITHUB_CALLBACK_URL: "http://localhost:8000/auth/oauth/github/callback",
+                },
+            }
+        );
+        check(
+            "malformed email-shaped GitHub client ID is reported disabled",
+            malformedGithubId.status === 0 && malformedGithubId.stdout.trim() === "false",
+            `status=${malformedGithubId.status} stdout=${JSON.stringify(malformedGithubId.stdout)} stderr=${JSON.stringify(malformedGithubId.stderr)}`
+        );
     } finally {
         await mongoose.disconnect();
     }
@@ -1527,10 +1558,18 @@ async function runTests() {
         response.body.items.every((i) => typeof i.description === "string" && i.description.length > 0)
     );
 
-    response = await request("GET", "/activity?limit=100", { token });
-    const actions = response.body.items.map((i) => i.action);
+    response = await request("GET", "/activity?page=1&limit=100", { token });
+    const activityPages = [response.body.items || []];
+    const activityTotalPages = response.body.pagination?.totalPages || 1;
+    for (let page = 2; page <= activityTotalPages; page += 1) {
+        const pageResponse = await request("GET", `/activity?page=${page}&limit=100`, { token });
+        if (pageResponse.status === 200 && Array.isArray(pageResponse.body.items)) {
+            activityPages.push(pageResponse.body.items);
+        }
+    }
+    const actions = activityPages.flat().map((i) => i.action);
     check("student creation was logged", actions.includes("student.create"));
-    check("login was logged", actions.includes("auth.login"));
+    check("login was logged", actions.includes("auth.login"), `total=${response.body.pagination?.total} pages=${activityTotalPages} actions=${JSON.stringify(actions)}`);
     check("password change was logged", actions.includes("user.password_change"));
     check("password reset was logged", actions.includes("user.password_reset"));
 

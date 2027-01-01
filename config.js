@@ -104,16 +104,30 @@ const otpMaxAttempts = Number(process.env.OTP_MAX_ATTEMPTS) || 5;
 const otpCooldownSeconds = Number(process.env.OTP_COOLDOWN_SECONDS ?? 60);
 
 function oauthProvider(prefix, provider) {
-    const clientId = process.env[`${prefix}_CLIENT_ID`] || "";
-    const clientSecret = process.env[`${prefix}_CLIENT_SECRET`] || "";
-    const callbackUrl = process.env[`${prefix}_CALLBACK_URL`] ||
-        (oauthApiBaseUrl ? `${oauthApiBaseUrl}/auth/oauth/${provider}/callback` : "");
+    const clientId = (process.env[`${prefix}_CLIENT_ID`] || "").trim();
+    const clientSecret = (process.env[`${prefix}_CLIENT_SECRET`] || "").trim();
+    const callbackUrl = (process.env[`${prefix}_CALLBACK_URL`] ||
+        (oauthApiBaseUrl ? `${oauthApiBaseUrl}/auth/oauth/${provider}/callback` : "")).trim();
+
+    // Catch common console misconfiguration early. GitHub's client ID is an
+    // opaque application identifier, never an email address. Google web IDs
+    // have the documented .apps.googleusercontent.com suffix.
+    const validClientId = provider === "google"
+        ? clientId.endsWith(".apps.googleusercontent.com")
+        : /^[A-Za-z0-9._-]{10,}$/.test(clientId) && !clientId.includes("@");
+    let validCallbackUrl = false;
+    try {
+        const parsed = new URL(callbackUrl);
+        validCallbackUrl = parsed.protocol === (isProduction ? "https:" : parsed.protocol);
+    } catch {
+        validCallbackUrl = false;
+    }
 
     return {
         clientId,
         clientSecret,
         callbackUrl,
-        enabled: Boolean(clientId && clientSecret && callbackUrl),
+        enabled: Boolean(clientId && clientSecret && validClientId && validCallbackUrl),
     };
 }
 
