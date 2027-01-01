@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 
 const User = require("../models/User");
+const Institute = require("../models/Institute");
 const config = require("../config");
 const activity = require("../services/activity");
 const { EMAIL_PATTERN, normalizeEmail } = require("../utils/validation");
@@ -10,6 +11,14 @@ const STATE_COOKIE_PREFIX = "sm_oauth_state_";
 const EXCHANGE_COOKIE = "sm_oauth_exchange";
 const pendingTickets = new Map();
 const PROVIDERS = new Set(["google", "github"]);
+
+function oauthLog(method, message, meta = {}) {
+    if (config.isProduction) {
+        console.log(`[oauth:${method}] ${message}`, JSON.stringify(meta));
+    } else {
+        console.log(`[oauth:${method}] ${message}`, meta);
+    }
+}
 
 class OAuthFlowError extends Error {
     constructor(code) {
@@ -103,6 +112,7 @@ function start(req, res) {
     const provider = req.params.provider;
     const settings = providerConfig(provider);
     if (!settings || !settings.enabled) {
+        oauthLog("start", "provider not configured or disabled", { provider });
         return frontendRedirect(req, res, { error: "not_configured" });
     }
 
@@ -115,6 +125,7 @@ function start(req, res) {
         cookieOptions("/auth/oauth", config.oauth.stateTtlMs)
     );
     res.setHeader("Cache-Control", "no-store");
+    oauthLog("start", "initiating OAuth flow", { provider });
     return res.redirect(302, authorizationUrl(provider, state, challenge, settings));
 }
 
@@ -260,6 +271,8 @@ async function findOrCreateOAuthUser(provider, profile) {
             role: "admin",
             instituteId: institute._id,
         });
+        // Link the new user as the creator of their institute.
+        await Institute.updateOne({ _id: institute._id }, { $set: { createdBy: user._id } });
         return { user, created: true };
     } catch (err) {
         // A concurrent first login can race the unique email/provider index.
@@ -284,22 +297,37 @@ async function callback(req, res) {
     const settings = providerConfig(provider);
     const stateCookieName = `${STATE_COOKIE_PREFIX}${provider}`;
     const stateCookie = readCookie(req, stateCookieName);
-    const [savedState, verifier] = stateCookie.split(".");
+
+    if (!stateCookie) {
+        oauthLog("callback", "missing state cookie", { provider });
+        return frontendRedirect(req, res, { error: "invalid_state" });
+    }
+
+    const parts = stateCookie.split(".");
+    if (parts.length !== 2) {
+        oauthLog("callback", "malformed state cookie", { provider });
+        return frontendRedirect(req, res, { error: "invalid_state" });
+    }
+    const [savedState, verifier] = parts;
     const state = typeof req.query.state === "string" ? req.query.state : "";
     res.clearCookie(stateCookieName, cookieOptions("/auth/oauth", 0));
 
     if (!settings || !settings.enabled) {
+        oauthLog("callback", "provider not configured or disabled", { provider });
         return frontendRedirect(req, res, { error: "not_configured" });
     }
     if (!savedState || !verifier || !safeEqual(savedState, state)) {
+        oauthLog("callback", "state mismatch", { provider });
         return frontendRedirect(req, res, { error: "invalid_state" });
     }
     if (req.query.error) {
+        oauthLog("callback", "provider returned error", { provider, error: req.query.error });
         return frontendRedirect(req, res, { error: "cancelled" });
     }
 
     const code = typeof req.query.code === "string" ? req.query.code : "";
     if (!code || code.length > 4096) {
+        oauthLog("callback", "invalid code", { provider });
         return frontendRedirect(req, res, { error: "provider_error" });
     }
 
@@ -332,9 +360,11 @@ async function callback(req, res) {
             cookieOptions("/auth/oauth/exchange", config.oauth.ticketTtlMs)
         );
         res.setHeader("Cache-Control", "no-store");
+        oauthLog("callback", "success, issuing ticket", { provider, userId: user._id.toString(), created });
         return frontendRedirect(req, res, { ticket });
     } catch (err) {
         const code = err instanceof OAuthFlowError ? err.code : "provider_error";
+        oauthLog("callback", "flow error", { provider, code, error: err.message });
         return frontendRedirect(req, res, { error: code });
     }
 }
@@ -343,17 +373,45 @@ async function exchange(req, res) {
     res.setHeader("Cache-Control", "no-store");
     const ticket = req.body && typeof req.body.ticket === "string" ? req.body.ticket : "";
     const cookieValue = readCookie(req, EXCHANGE_COOKIE);
-    const separator = cookieValue.indexOf(".");
-    const cookieTicket = separator > 0 ? cookieValue.slice(0, separator) : "";
-    const binding = separator > 0 ? cookieValue.slice(separator + 1) : "";
 
-    if (!ticket || ticket.length > 128 || !safeEqual(ticket, cookieTicket)) {
+    if (!ticket) {
+        oauthLog("exchange", "missing ticket in request body");
+        return res.status(400).json({ message: "Missing ticket parameter.", code: "OAUTH_TICKET_INVALID" });
+    }
+
+    if (!cookieValue) {
+        oauthLog("exchange", "missing exchange cookie");
+        return res.status(401).json({ message: "OAuth sign-in session has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
+    }
+
+    const separator = cookieValue.indexOf(".");
+    if (separator <= 0) {
+        oauthLog("exchange", "malformed exchange cookie");
+        return res.status(401).json({ message: "OAuth sign-in session has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
+    }
+
+    const cookieTicket = cookieValue.slice(0, separator);
+    const binding = cookieValue.slice(separator + 1);
+
+    if (ticket.length > 128 || !safeEqual(ticket, cookieTicket)) {
+        oauthLog("exchange", "ticket mismatch");
         return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
     }
 
     const item = pendingTickets.get(ticket);
-    if (!item || item.expiresAt <= Date.now() || !safeEqual(item.binding, binding)) {
-        if (item && item.expiresAt <= Date.now()) pendingTickets.delete(ticket);
+    if (!item) {
+        oauthLog("exchange", "ticket not found or already used");
+        return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
+    }
+
+    if (item.expiresAt <= Date.now()) {
+        pendingTickets.delete(ticket);
+        oauthLog("exchange", "ticket expired");
+        return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
+    }
+
+    if (!safeEqual(item.binding, binding)) {
+        oauthLog("exchange", "binding mismatch");
         return res.status(401).json({ message: "OAuth sign-in has expired. Please try again.", code: "OAUTH_TICKET_INVALID" });
     }
 
@@ -363,13 +421,16 @@ async function exchange(req, res) {
 
     const user = await User.findById(item.userId);
     if (!user) {
+        oauthLog("exchange", "user not found", { userId: item.userId });
         return res.status(401).json({ message: "This account no longer exists.", code: "USER_NOT_FOUND" });
     }
     if (user.disabledAt) {
+        oauthLog("exchange", "user disabled", { userId: item.userId });
         return res.status(401).json({ message: "This account has been disabled.", code: "ACCOUNT_DISABLED" });
     }
 
     res.setHeader("Cache-Control", "no-store");
+    oauthLog("exchange", "success", { provider: item.provider, userId: user._id.toString() });
     return res.status(200).json({
         message: `Signed in with ${item.provider === "google" ? "Google" : "GitHub"}.`,
         token: await signToken(user),

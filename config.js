@@ -153,7 +153,7 @@ module.exports = {
         clientUrl: oauthClientUrl,
         cookieDomain: process.env.OAUTH_COOKIE_DOMAIN || "",
         stateTtlMs: 10 * 60 * 1000,
-        ticketTtlMs: 2 * 60 * 1000,
+        ticketTtlMs: 5 * 60 * 1000,
         providers: {
             google: oauthProvider("GOOGLE", "google"),
             github: oauthProvider("GITHUB", "github"),
